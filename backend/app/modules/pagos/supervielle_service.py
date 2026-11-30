@@ -36,6 +36,7 @@ from app.common.audit import AuditEvent, AuditSecurityLog, RequestContext, Sever
 from app.common.dates import today_local
 from app.common.money import format_pesos
 from app.common.pagination import PageParams
+from app.core.config import get_settings
 from app.core.errors import ProblemError
 from app.modules.ddjj import service as ddjj_service
 from app.modules.ddjj.catalog import EstadoBoleta
@@ -87,6 +88,13 @@ CUOTA_POR_TESORERIA = "pagale la cuota a Tesorería"
 
 
 # --------------------------------------------------------------------------- inicio del pago
+
+
+def _retorno(ruta: str) -> str | None:
+    """Página de la Suite a la que vuelve el escribano desde el banco (SEC-04: desde
+    PUBLIC_WEB_URL). Solo con HTTPS: sin él, el escribano vuelve a mano a la pestaña de la Suite."""
+    base = get_settings().public_web_base
+    return f"{base}{ruta}" if base.startswith("https://") else None
 
 
 async def _vigente(
@@ -169,6 +177,7 @@ async def iniciar(
             nombre=f"Registro Notarial N° {registro.numero_registro}",
             descripcion=f"Caja Notarial · Boleta N° {boleta.numero} · Aportes {periodo}",
             identificadores=[str(pago_id), f"boleta-{boleta.numero}"],
+            retorno=_retorno(f"/ddjj/{boleta.ddjj_id}"),
         )
     except supervielle.SupervielleError as exc:
         raise _no_disponible() from exc
@@ -290,6 +299,7 @@ async def iniciar_cuota(
                 f"{prestamo.cuotas}"
             ),
             identificadores=[str(pago_id), f"prestamo-{prestamo.numero}-cuota-{cuota.numero}"],
+            retorno=_retorno(f"/prestamos/{prestamo.id}"),
         )
     except supervielle.SupervielleError as exc:
         raise _no_disponible(CUOTA_POR_TESORERIA) from exc

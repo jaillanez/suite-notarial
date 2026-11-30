@@ -24,6 +24,8 @@ import { formatPercent } from '../../lib/decimal'
 import { useSession } from '../auth/session'
 import { formatDate, todayIso } from '../padron/labels'
 import { sincronizarPagoSPV } from '../pagos/api'
+import { AvisoRetornoSupervielle } from '../pagos/PagoSupervielle'
+import { useRetornoSupervielle } from '../pagos/retornoSupervielle'
 import { ESTADO_PAGO_MP, ESTADO_PAGO_SPV } from '../pagos/labels'
 import {
   confirmarCobroMP,
@@ -388,8 +390,12 @@ function SeguimientoSupervielle({ p, cobro }: { p: PrestamoDetalle; cobro: Cobro
       await actualizar()
     },
   })
+  const retorno = useRetornoSupervielle(() => {
+    verificar.mutate()
+  })
   return (
     <div className="grid gap-3">
+      <AvisoRetornoSupervielle retorno={retorno} />
       {cobro.estado === 'PENDIENTE' ? (
         <Alert tone="warning" title={`Pago de la cuota ${String(cobro.cuota)} en proceso`}>
           Supervielle todavía no lo acreditó{cobro.medio_pago ? ` (${cobro.medio_pago})` : ''}.

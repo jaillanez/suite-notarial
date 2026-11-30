@@ -201,6 +201,7 @@ async def test_publicar_arma_el_pedido_del_banco(transporte: _Transporte) -> Non
         nombre="Registro Notarial N° 7",
         descripcion="Boleta N° 1",
         identificadores=["abc"],
+        retorno="https://suite.test/ddjj/123",
     )
     assert publicacion.hash == "f5d85bfb-b059-40a2-886e-91b49944b0cd"
     assert publicacion.link_pago.startswith("https://")
@@ -217,6 +218,39 @@ async def test_publicar_arma_el_pedido_del_banco(transporte: _Transporte) -> Non
     assert cuerpo["modalidad"] == "Cerrada"
     assert cuerpo["fecha_vencimiento1"] == "2026-10-23"
     assert cuerpo["convenio"] == 989888
+    # Los tres retornos, con los nombres del ejemplo del banco (27/11/2026).
+    assert cuerpo["url_retorno_ok"] == "https://suite.test/ddjj/123?spv=ok"
+    assert cuerpo["url_retorno_error"] == "https://suite.test/ddjj/123?spv=error"
+    assert cuerpo["url_retorno_cancelar"] == "https://suite.test/ddjj/123?spv=cancelar"
+    # Mismos campos que el ejemplo del banco, sin los de contacto (mail, celular) ni el
+    # segundo vencimiento, que son opcionales.
+    assert set(cuerpo) == {
+        "tipo_publicacion",
+        "id_publicacion",
+        "convenio",
+        "modalidad",
+        "importe1",
+        "fecha_vencimiento1",
+        "nombre",
+        "identificadores",
+        "descripcion",
+        "url_retorno_ok",
+        "url_retorno_error",
+        "url_retorno_cancelar",
+    }
+
+
+async def test_sin_retorno_no_se_mandan_las_urls(transporte: _Transporte) -> None:
+    await supervielle.publicar(
+        id_publicacion=1001,
+        importe=Decimal("10.00"),
+        vence=date(2026, 10, 23),
+        nombre="Registro Notarial N° 7",
+        descripcion="Boleta N° 2",
+        identificadores=["abc"],
+    )
+    _, pedido = transporte.pedidos
+    assert not any(k.startswith("url_retorno") for k in json.loads(pedido.content))
 
 
 async def test_el_token_se_reutiliza_y_se_renueva_ante_un_401(transporte: _Transporte) -> None:
@@ -262,6 +296,8 @@ async def test_pagar_registra_y_tesoreria_confirma(
     assert publicada["vence"].isoformat() == boleta["fecha_pago"]
     assert str(item.id) in publicada["identificadores"]
     assert publicada["id_publicacion"] == item.id_publicacion
+    # El banco devuelve al escribano a su DDJJ (desde PUBLIC_WEB_URL, regla SEC-04).
+    assert publicada["retorno"] == f"https://suite.cajanotarial-sj.test/ddjj/{boleta['ddjj_id']}"
     assert item.estado == "CREADO"
 
     # Pedir pagar de nuevo reutiliza el mismo link: el banco no permite anular la deuda.
@@ -877,3 +913,16 @@ async def test_la_marca_no_se_corre_ni_se_descarta(
     monkeypatch.setattr(supervielle, "rendicion_pagos", sin_rendicion)
     r = await supervielle_service.conciliar(db_session, ctx, AYER, AYER)
     assert r.consultadas == 1
+
+
+async def test_sin_https_no_se_manda_retorno(
+    notario: AsyncClient,
+    boleta: dict[str, Any],
+    banco: BancoFalso,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # En desarrollo el escribano vuelve a mano a la pestaña de la Suite.
+    monkeypatch.setattr(get_settings(), "PUBLIC_WEB_URL", "http://localhost:5173/")
+    assert (await _pagar(notario, boleta["id"])).status_code == 201
+    (publicada,) = banco.publicaciones
+    assert publicada["retorno"] is None
