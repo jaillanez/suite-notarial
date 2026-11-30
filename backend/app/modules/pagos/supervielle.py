@@ -172,8 +172,13 @@ async def publicar(
     nombre: str,
     descripcion: str,
     identificadores: list[str],
+    retorno: str | None = None,
 ) -> Publicacion:
-    """Publica una deuda «Cerrada» (solo se paga el total) con un único vencimiento."""
+    """Publica una deuda «Cerrada» (solo se paga el total) con un único vencimiento.
+
+    `retorno` es la página de la Suite a la que el banco devuelve al escribano después de pagar
+    (DEBIN y tarjetas): se agrega `?spv=ok|error|cancelar` según cómo terminó. La Suite nunca da
+    por pagado nada por haber vuelto por `ok`: igual consulta el pago a la API."""
     convenio = get_settings().SUPERVIELLE_CONVENIO
     if convenio is None:
         raise SupervielleError("El botón de pagos Supervielle no está configurado.")
@@ -188,6 +193,10 @@ async def publicar(
         "descripcion": descripcion[:200],
         "identificadores": identificadores[:10],
     }
+    if retorno:
+        separador = "&" if "?" in retorno else "?"
+        for resultado in ("ok", "error", "cancelar"):
+            cuerpo[f"url_retorno_{resultado}"] = f"{retorno}{separador}spv={resultado}"
     texto = json.dumps(cuerpo, ensure_ascii=False).replace(f'"{_IMPORTE}"', f"{importe:.2f}")
     codigo, datos = await _pedir("POST", "v1.0/publicaciones/publicacion", cuerpo=texto)
     if codigo != 201:

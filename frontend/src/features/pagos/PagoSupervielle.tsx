@@ -7,8 +7,29 @@ import { Button } from '../../components/ui/Button'
 import { toProblem } from '../../lib/api'
 import { formatLocalDateTime } from '../../lib/datetime'
 import { fetchPagosSupervielle, pagarConSupervielle, sincronizarPagoSPV } from './api'
+import { type RetornoSPV, useRetornoSupervielle } from './retornoSupervielle'
 
 const clavePagos = (boletaId: string) => ['pagos', 'supervielle', 'boleta', boletaId] as const
+
+/** Aviso al volver del banco sin pagar. */
+export function AvisoRetornoSupervielle({ retorno }: { retorno: RetornoSPV | null }) {
+  if (retorno === 'cancelar') {
+    return (
+      <Alert tone="info" title="Cancelaste el pago en Supervielle">
+        No se cobró nada. Podés volver a pagar con el mismo botón.
+      </Alert>
+    )
+  }
+  if (retorno === 'error') {
+    return (
+      <Alert tone="warning" title="El pago con Supervielle no se completó">
+        El banco informó un error y no se cobró. Podés intentarlo de nuevo o elegir otro medio de
+        pago.
+      </Alert>
+    )
+  }
+  return null
+}
 
 /**
  * Abre el link de pago del banco en otra pestaña: el botón Supervielle no vuelve solo a la Suite.
@@ -69,6 +90,7 @@ export function SeguimientoSupervielle({ boletaId, ddjjId }: { boletaId: string;
     queryFn: () => fetchPagosSupervielle(boletaId),
   })
   const ultimo = pagos.data?.[0]
+  const abierto = ultimo && (ultimo.estado === 'CREADO' || ultimo.estado === 'PENDIENTE')
   const verificar = useMutation({
     mutationFn: (pagoId: string) => sincronizarPagoSPV(pagoId),
     onSuccess: async (pago) => {
@@ -79,7 +101,14 @@ export function SeguimientoSupervielle({ boletaId, ddjjId }: { boletaId: string;
       }
     },
   })
-  if (!ultimo || (ultimo.estado !== 'CREADO' && ultimo.estado !== 'PENDIENTE')) return null
+  const retorno = useRetornoSupervielle(
+    abierto
+      ? () => {
+          verificar.mutate(ultimo.id)
+        }
+      : null,
+  )
+  if (!ultimo || !abierto) return <AvisoRetornoSupervielle retorno={retorno} />
 
   const boton = (
     <Button
@@ -95,6 +124,7 @@ export function SeguimientoSupervielle({ boletaId, ddjjId }: { boletaId: string;
   )
   return (
     <div className="mt-3 grid gap-3">
+      <AvisoRetornoSupervielle retorno={retorno} />
       {ultimo.estado === 'PENDIENTE' ? (
         <Alert tone="warning" title="Pago con Supervielle en proceso">
           El banco todavía no lo acreditó

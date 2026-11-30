@@ -207,6 +207,8 @@ async def test_la_comision_la_absorbe_la_caja_y_se_guarda_con_sus_vigencias(
     esperada = sin_iva + (sin_iva * D("0.21")).quantize(centavo, ROUND_HALF_UP)
     # Al escribano se le cobró la cuota exacta; la comisión queda como dato de la Caja.
     assert hoy_banco.publicaciones[0]["importe"] == CUOTA
+    # El banco devuelve al escribano a su préstamo.
+    assert hoy_banco.publicaciones[0]["retorno"].endswith(f"/prestamos/{prestamo['id']}")
     assert item.comision_estimada == esperada
     # Regla SNAP: quedan las vigencias con que se estimó.
     assert item.vigencia_comision_boton_id is not None

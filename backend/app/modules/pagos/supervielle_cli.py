@@ -71,6 +71,10 @@ async def probar(*, publicar: bool, hash_: str | None) -> int:
                 nombre="Prueba de integración",
                 descripcion="Caja Notarial · prueba de integración del botón de pagos",
                 identificadores=["prueba-integracion"],
+                # Después de pagar, el banco vuelve al inicio de la Suite.
+                retorno=get_settings().public_web_base
+                if get_settings().public_web_base.startswith("https://")
+                else None,
             )
             _escribir(f"publicada: hash {publicacion.hash}")
             _escribir(f"link de pago: {publicacion.link_pago}")
