@@ -9,6 +9,7 @@ import { Button } from '../../components/ui/Button'
 import { Dialog } from '../../components/ui/Dialog'
 import { Pagination } from '../../components/ui/Pagination'
 import { PageHeader, Panel } from '../../components/ui/Panel'
+import { Field } from '../../components/ui/Field'
 import { Select } from '../../components/ui/Select'
 import { toProblem } from '../../lib/api'
 import { formatMoney } from '../../lib/decimal'
@@ -130,7 +131,15 @@ export function DeclaracionesPage() {
   })
   const puedeCargar = (operables.data?.length ?? 0) > 0
   const periodos = ultimosPeriodos()
-  const [filters, setFilters] = useState({ page: 1, periodo: '', estado: '' as EstadoDDJJ | '' })
+  const [filters, setFilters] = useState({
+    page: 1,
+    periodo: '',
+    estado: '' as EstadoDDJJ | '',
+    registro: '',
+  })
+  // Quien ve varios registros (la Caja) filtra por número, como en las DDJJ del sistema
+  // anterior (Horacio, 01/12/2026).
+  const variosRegistros = can('ddjj:read_all')
   const query = useQuery({
     queryKey: ['ddjj', 'declaraciones', filters],
     queryFn: () => fetchDeclaraciones({ ...filters, pageSize: PAGE_SIZE }),
@@ -178,7 +187,21 @@ export function DeclaracionesPage() {
           </div>
         }
       >
-        <div className="grid gap-4 border-b border-line px-5 py-4 sm:grid-cols-2 sm:px-6">
+        <div
+          className={`grid gap-4 border-b border-line px-5 py-4 sm:px-6 ${variosRegistros ? 'sm:grid-cols-3' : 'sm:grid-cols-2'}`}
+        >
+          {variosRegistros && (
+            <Field
+              label="N° de registro"
+              inputMode="numeric"
+              placeholder="Todos"
+              value={filters.registro}
+              onChange={(e) => {
+                const registro = e.target.value.replace(/\D/g, '')
+                setFilters((f) => ({ ...f, registro, page: 1 }))
+              }}
+            />
+          )}
           <Select
             label="Período"
             value={filters.periodo}
@@ -216,7 +239,7 @@ export function DeclaracionesPage() {
             ))}
           {!query.isPending && rows.length === 0 && (
             <li className="px-5 py-10 text-center text-ink-muted sm:px-6">
-              {filters.periodo || filters.estado
+              {filters.periodo || filters.estado || filters.registro
                 ? 'Ninguna declaración coincide con los filtros.'
                 : puedeCargar
                   ? 'Todavía no hay declaraciones. Abrí la del último mes con «Nueva declaración».'

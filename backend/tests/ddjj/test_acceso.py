@@ -76,6 +76,17 @@ async def test_la_caja_consulta_pero_no_carga_ni_rectifica(
 
     assert ddjj_id in [d["id"] for d in listado["items"]]
     assert detalle["puede_operar"] is False
+    # Filtro por N° de registro (Horacio, 01/12/2026).
+    del_registro = await staff.get(
+        "/api/v1/ddjj/declaraciones",
+        params={"numero_registro": escenario.registro.numero_registro},
+    )
+    de_otro = await staff.get(
+        "/api/v1/ddjj/declaraciones",
+        params={"numero_registro": escenario.otro_registro.numero_registro},
+    )
+    assert ddjj_id in [d["id"] for d in del_registro.json()["items"]]
+    assert ddjj_id not in [d["id"] for d in de_otro.json()["items"]]
     assert ajeno.status_code == 403
     assert rectificar.status_code == 403
     assert (await staff.get("/api/v1/ddjj/registros")).status_code == 403

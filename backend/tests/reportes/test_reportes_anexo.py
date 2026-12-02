@@ -64,7 +64,7 @@ async def test_actos_declarados(auditor: AsyncClient, datos: dict[str, Any]) -> 
         ("2026-08", 10),
         ("2026-08", 11),
     ]
-    assert {f["categoria"] for f in todos["filas"]} == {"Escritura con valor"}
+    assert {f["categoria"] for f in todos["filas"]} == {"Variable"}
     # Agosto: todas sus boletas vigentes pagas no (la del adscripto no); septiembre, ninguna.
     assert [f["pago"] for f in todos["filas"]] == ["Pendiente", "Pago parcial", "Pago parcial"]
     assert D(todos["totales"]["base_imponible"]) == D("162345678.91")
