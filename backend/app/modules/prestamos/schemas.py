@@ -2,9 +2,10 @@
 
 import uuid
 from datetime import date, datetime
+from decimal import Decimal
 from typing import Annotated
 
-from pydantic import BaseModel, Field, StringConstraints, model_validator
+from pydantic import BaseModel, Field, PlainSerializer, StringConstraints, model_validator
 
 from app.modules.parametros.schemas import Money, Rate
 from app.modules.prestamos.catalog import (
@@ -21,6 +22,8 @@ Texto = Annotated[str, StringConstraints(strip_whitespace=True, max_length=2000)
 Motivo = Annotated[str, StringConstraints(strip_whitespace=True, min_length=5, max_length=1000)]
 Plazo = Annotated[int, Field(gt=0, le=360)]
 Porcentaje = Annotated[Rate, Field(gt=0, le=100)]
+
+Afectacion = Annotated[Decimal, Field(ge=0), PlainSerializer(lambda v: f"{v:.4f}", return_type=str)]
 
 
 class LineaIn(BaseModel):
@@ -139,7 +142,8 @@ class EvaluacionOut(BaseModel):
     cuotas: int
     cuota_maxima: Money
     otras_cuotas: Money
-    afectacion: Rate | None
+    # Sin tope de 100: con un ingreso bajo la cuota puede superar el ingreso (y se informa).
+    afectacion: Afectacion | None
     afectacion_maxima: Rate
     requiere_garante: bool
     # Ingreso neto mensual mínimo para que la cuota no supere el tope de afectación.

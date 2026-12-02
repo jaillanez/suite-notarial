@@ -561,9 +561,12 @@ async def evaluar(
     if ingreso_neto is not None:
         afectacion = motor.afectacion(cuota_maxima + otras, ingreso_neto)
         if afectacion > linea.afectacion_maxima:
+            minimo = motor.ingreso_minimo(cuota_maxima + otras, linea.afectacion_maxima)
             impedimentos.append(
-                f"La cuota compromete el {porcentaje(afectacion)} del ingreso neto (con otros "
-                f"préstamos): el tope de la línea es {porcentaje(linea.afectacion_maxima)}."
+                "Los ingresos no son suficientes según los requisitos de la línea: la cuota "
+                f"compromete el {porcentaje(afectacion)} del ingreso neto (con otros préstamos) "
+                f"y el tope es {porcentaje(linea.afectacion_maxima)}. El ingreso neto mínimo es "
+                f"{con_moneda(minimo, moneda.value)}."
             )
     if garante_id is not None:
         if escribano is not None and garante_id == escribano.id:
