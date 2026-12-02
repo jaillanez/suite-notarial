@@ -326,6 +326,40 @@ async def test_anular_una_que_no_respalda_actos(
     assert anulada.json()["puede_anular"] is False
 
 
+async def test_con_la_ddjj_del_mes_presentada_no_se_anula_ni_se_termina(
+    notario: AsyncClient, escenario: Escenario, designado: Designado
+) -> None:
+    """El designado no declaró actos, pero el titular ya presentó la DDJJ de ese mes: el
+    período está declarado (Horacio, 02/12/2026, caso Barroso)."""
+    creada = (
+        await _designar(notario, _designacion(escenario, designado, "2026-09-15", "2026-09-17"))
+    ).json()
+    ddjj = await _borrador(notario, escenario, "2026-09")
+    await _agregar(
+        notario, ddjj["id"], escritura(escenario.titular, 1, "1000", fecha_acto="2026-09-02")
+    )
+    # En borrador todavía se puede.
+    vista = (await notario.get(f"/api/v1/a-cargo/{creada['id']}")).json()
+    assert vista["puede_anular"] is True
+    assert vista["puede_terminar"] is True
+
+    presentada = await notario.post(
+        f"/api/v1/ddjj/declaraciones/{ddjj['id']}/presentar", json={"fecha_pago": "2026-10-23"}
+    )
+    assert presentada.status_code == 201, presentada.text
+    vista = (await notario.get(f"/api/v1/a-cargo/{creada['id']}")).json()
+    assert vista["puede_anular"] is False
+    assert vista["puede_terminar"] is False
+    motivo = {"motivo": "Volvió el titular"}
+    anular = await notario.post(f"/api/v1/a-cargo/{creada['id']}/anular", json=motivo)
+    assert anular.status_code == 409
+    assert "DDJJ del mes está presentada" in anular.json()["detail"]
+    terminar = await notario.post(
+        f"/api/v1/a-cargo/{creada['id']}/terminar", json={"fecha_hasta": "2026-09-15", **motivo}
+    )
+    assert terminar.status_code == 409
+
+
 async def test_visibilidad(
     app: FastAPI,
     notario: AsyncClient,

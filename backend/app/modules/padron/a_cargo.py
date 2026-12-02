@@ -28,6 +28,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.common.audit import AuditEvent, RequestContext, Severity, record_audit
 from app.common.pagination import PageParams
 from app.core.errors import ProblemError
+from app.modules.ddjj.catalog import EstadoDDJJ
 from app.modules.ddjj.models import Acto, DeclaracionJurada
 from app.modules.iam.catalog import Perm
 from app.modules.iam.deps import Principal
@@ -279,12 +280,12 @@ async def _fechas_sin_cargo(
     return sin_cargo
 
 
-async def tiene_actos(session: AsyncSession, item: DesignacionACargo) -> bool:
-    """Si el designado ya declaró algún acto vigente en el registro dentro del período.
+async def declarada(session: AsyncSession, item: DesignacionACargo) -> bool:
+    """Si el período de la designación ya está declarado: el designado tiene actos vigentes en
+    el registro en esas fechas, o el registro ya presentó la DDJJ de alguno de esos meses.
 
-    Con actos declarados la designación no se anula ni se termina antes, sin importar si otro
-    cargo también los respalda (Horacio, 02/12/2026: no ofrecer ninguna de las dos)."""
-    primero = await session.scalar(
+    Declarada, no se anula ni se termina antes (Horacio, 02/12/2026)."""
+    con_actos = await session.scalar(
         select(Acto.id)
         .join(DeclaracionJurada, DeclaracionJurada.id == Acto.ddjj_id)
         .where(
@@ -296,7 +297,19 @@ async def tiene_actos(session: AsyncSession, item: DesignacionACargo) -> bool:
         )
         .limit(1)
     )
-    return primero is not None
+    if con_actos is not None:
+        return True
+    presentada = await session.scalar(
+        select(DeclaracionJurada.id)
+        .where(
+            DeclaracionJurada.registro_id == item.registro_id,
+            DeclaracionJurada.estado != EstadoDDJJ.BORRADOR.value,
+            DeclaracionJurada.periodo >= item.fecha_desde.strftime("%Y-%m"),
+            DeclaracionJurada.periodo <= item.fecha_hasta.strftime("%Y-%m"),
+        )
+        .limit(1)
+    )
+    return presentada is not None
 
 
 # --------------------------------------------------------------------------- lectura
@@ -664,8 +677,11 @@ async def anular(
     await _exigir_gestion(session, principal, item.registro_id)
     if item.estado not in ABIERTAS:
         raise _conflict("La designación ya está rechazada o anulada.")
-    if await tiene_actos(session, item):
-        raise _conflict("El escribano a cargo ya declaró actos en esas fechas: no se puede anular.")
+    if await declarada(session, item):
+        raise _conflict(
+            "Esas fechas ya están declaradas (hay actos o la DDJJ del mes está presentada): "
+            "no se puede anular."
+        )
     antes = _snapshot(item)
     item.estado = EstadoDesignacion.ANULADA.value
     item.resuelta_por_user_id = actor.id
@@ -704,9 +720,10 @@ async def terminar(
         raise _invalid(
             f"La nueva fecha hasta tiene que ser anterior al {_fecha(item.fecha_hasta)}."
         )
-    if await tiene_actos(session, item):
+    if await declarada(session, item):
         raise _conflict(
-            "El escribano a cargo ya declaró actos en esas fechas: no se puede terminar antes."
+            "Esas fechas ya están declaradas (hay actos o la DDJJ del mes está presentada): "
+            "no se puede terminar antes."
         )
     antes = _snapshot(item)
     item.fecha_hasta = data.fecha_hasta
