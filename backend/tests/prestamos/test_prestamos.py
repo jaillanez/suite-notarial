@@ -150,9 +150,33 @@ async def test_tope_de_afectacion_con_otros_prestamos(
 
     assert segundo.status_code == 422
     assert "el 59,2326 % del ingreso neto" in segundo.json()["detail"]
-    assert "tope de la línea es 30 %" in segundo.json()["detail"]
+    assert "Los ingresos no son suficientes" in segundo.json()["detail"]
+    assert "el tope es 30 %" in segundo.json()["detail"]
     assert segundo.json()["impedimentos"]
     assert excede.status_code == 422
+
+
+async def test_simular_con_ingreso_menor_que_la_cuota(
+    notario: AsyncClient,
+    escenario: Escenario,
+    crear_linea: Callable[..., Any],
+) -> None:
+    """Horacio 01/12: con un ingreso bajo, el simulador daba «error interno del servidor»
+    (la afectación pasaba del 100 %). Ahora informa que los ingresos no alcanzan."""
+    linea = await crear_linea()
+    cuerpo = solicitud(escenario, linea, ingreso_neto="1000")
+    del cuerpo["escribano_id"]
+
+    sim = await notario.post("/api/v1/prestamos/simular", json=cuerpo)
+
+    assert sim.status_code == 200, sim.text
+    body = sim.json()
+    assert D(body["afectacion"]) > 100
+    assert any(
+        i.startswith("Los ingresos no son suficientes según los requisitos de la línea")
+        and "El ingreso neto mínimo es $ " in i
+        for i in body["impedimentos"]
+    )
 
 
 async def test_reglas_del_garante(

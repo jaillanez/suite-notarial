@@ -263,14 +263,46 @@ async def _actos_sin_cargo(
         )
         .distinct()
     )
-    sin_cargo = 0
-    for fecha in fechas.all():
+    return len(await _fechas_sin_cargo(session, item, list(fechas.all())))
+
+
+async def _fechas_sin_cargo(
+    session: AsyncSession, item: DesignacionACargo, fechas: list[date]
+) -> list[date]:
+    sin_cargo = []
+    for fecha in fechas:
         otra = await habilitacion(
             session, item.registro_id, item.escribano_id, fecha, excluir_designacion_id=item.id
         )
         if otra is None:
-            sin_cargo += 1
+            sin_cargo.append(fecha)
     return sin_cargo
+
+
+async def ultimo_acto_respaldado(session: AsyncSession, item: DesignacionACargo) -> date | None:
+    """Fecha del último acto declarado que solo esta designación respalda (None: ninguno).
+
+    Con actos, la designación no se puede anular, y solo se termina antes si queda margen
+    después del último (Horacio, 01/12/2026: no ofrecer lo que después se rechaza)."""
+    if item.estado != EstadoDesignacion.APROBADA.value:
+        return None
+    fechas = await session.scalars(
+        select(Acto.fecha_acto)
+        .join(DeclaracionJurada, DeclaracionJurada.id == Acto.ddjj_id)
+        .where(
+            DeclaracionJurada.registro_id == item.registro_id,
+            Acto.escribano_id == item.escribano_id,
+            Acto.is_active.is_(True),
+            Acto.fecha_acto >= item.fecha_desde,
+            Acto.fecha_acto <= item.fecha_hasta,
+        )
+        .distinct()
+        .order_by(Acto.fecha_acto.desc())
+    )
+    for fecha in fechas.all():
+        if await _fechas_sin_cargo(session, item, [fecha]):
+            return fecha
+    return None
 
 
 # --------------------------------------------------------------------------- lectura

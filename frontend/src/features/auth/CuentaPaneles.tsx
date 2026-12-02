@@ -147,7 +147,8 @@ function FormPerfil({ perfil }: { perfil: Perfil }) {
       </dl>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         <p className="text-sm text-ink-muted">
-          El nombre y el CUIT identifican tu cuenta: para cambiarlos pedíselo a la Caja.
+          El nombre y el CUIT identifican tu cuenta: solo los cambia la Caja. El correo lo cambiás
+          vos: te llega un enlace a la dirección nueva para confirmarlo.
         </p>
         <Button
           icon={Mail}

@@ -494,6 +494,8 @@ async def fijar_vencimiento(
 @dataclass(frozen=True)
 class FiltroDeclaraciones:
     registro_id: uuid.UUID | None = None
+    # N° de registro, como lo busca la Caja (Horacio, 01/12/2026).
+    numero_registro: int | None = None
     periodo: str | None = None
     estado: EstadoDDJJ | None = None
 
@@ -519,6 +521,14 @@ async def list_declaraciones(
         )
     if filtro.registro_id:
         stmt = stmt.where(DeclaracionJurada.registro_id == filtro.registro_id)
+    if filtro.numero_registro is not None:
+        stmt = stmt.where(
+            DeclaracionJurada.registro_id.in_(
+                select(RegistroNotarial.id).where(
+                    RegistroNotarial.numero_registro == filtro.numero_registro
+                )
+            )
+        )
     if filtro.periodo:
         stmt = stmt.where(DeclaracionJurada.periodo == filtro.periodo)
     if filtro.estado:

@@ -14,64 +14,7 @@ import {
 } from '../features/auth/session'
 import { Alert } from './ui/Alert'
 import { BrandLogo } from './BrandLogo'
-
-interface NavItem {
-  to: string
-  label: string
-  /** Alcanza con uno de los permisos. */
-  permission?: string | string[]
-  /** Nombre para el personal de la Caja, cuando la misma pantalla cumple otra función. */
-  staffLabel?: string
-}
-
-const NAV: NavItem[] = [
-  { to: '/', label: 'Inicio' },
-  {
-    to: '/ddjj',
-    label: 'Declaraciones juradas',
-    staffLabel: 'DDJJ recibidas',
-    permission: ['ddjj:read_own', 'ddjj:read_all', 'ddjj:approve'],
-  },
-  {
-    to: '/a-cargo',
-    label: 'Escribano a cargo',
-    staffLabel: 'Designaciones a cargo',
-    permission: ['escribanos:read', 'ddjj:create_own'],
-  },
-  { to: '/tesoreria/conciliacion', label: 'Conciliación', permission: 'comprobantes:verify' },
-  {
-    to: '/ajustes',
-    label: 'Créditos y débitos',
-    permission: ['ajustes:proponer', 'ajustes:aprobar'],
-  },
-  { to: '/padron/escribanos', label: 'Escribanos', permission: 'escribanos:read' },
-  { to: '/padron/registros', label: 'Registros', permission: 'escribanos:read' },
-  { to: '/parametros', label: 'Parámetros', permission: 'parameters:read' },
-  {
-    to: '/reportes',
-    label: 'Reportes',
-    permission: ['reports:financial', 'audit:read', 'escribanos:read', 'puntos:read_all'],
-  },
-  {
-    to: '/prestamos',
-    label: 'Préstamos',
-    permission: ['prestamos:read_own', 'prestamos:read_all', 'prestamos:manage'],
-  },
-  { to: '/reportes/MIS_APORTES', label: 'Mis aportes', permission: 'boletas:read_own' },
-  { to: '/reportes/MI_PROTOCOLO', label: 'Mi protocolo', permission: 'ddjj:read_own' },
-  {
-    to: '/reportes/MIS_ACTOS_HISTORICOS',
-    label: 'Actos anteriores',
-    permission: 'ddjj:read_own',
-  },
-  { to: '/mis-puntos', label: 'Mis puntos', permission: 'puntos:read_own' },
-  { to: '/previsional/puntos', label: 'Aportes y puntos', permission: 'puntos:read_all' },
-  { to: '/cms', label: 'Sitio', permission: 'cms:publish' },
-  { to: '/migracion', label: 'Migración', permission: 'migracion:read' },
-  { to: '/usuarios', label: 'Usuarios', permission: 'users:read' },
-  { to: '/auditoria', label: 'Auditoría', permission: 'audit:read' },
-  { to: '/estado', label: 'Estado del sistema' },
-]
+import { navVisible } from './navegacion'
 
 function navClass({ isActive }: { isActive: boolean }): string {
   return `flex min-h-11 items-center rounded-control px-3 text-sm font-medium transition-colors duration-150 ease-out-quint ${
@@ -112,9 +55,7 @@ export function AppShell() {
 
   // Mientras falte el 2FA obligatorio, el backend rechaza todo lo demás: no se ofrece.
   const locked = user ? needsMfaEnrollment(user) : false
-  const items = locked
-    ? []
-    : NAV.filter((item) => !item.permission || [item.permission].flat().some((p) => can(p)))
+  const items = locked ? [] : navVisible(can)
   const navLinks = items.map((item) => (
     <NavLink
       key={item.to}

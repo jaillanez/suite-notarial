@@ -44,11 +44,19 @@ function NuevoFeriadoDialog({
     },
   })
   const problem = save.isError ? toProblem(save.error) : null
+  // Sin botón apagado en silencio: al tocarlo se marca lo que falta.
+  const [intentado, setIntentado] = useState(false)
+  const faltaFecha = intentado && !fecha ? 'Indicá la fecha.' : undefined
+  const faltaDescripcion =
+    intentado && descripcion.trim().length < 3
+      ? 'Escribí la descripción (mínimo 3 caracteres).'
+      : undefined
   return (
     <Dialog
       open={open}
       onClose={() => {
         save.reset()
+        setIntentado(false)
         onClose()
       }}
       title="Agregar feriado nacional"
@@ -61,9 +69,9 @@ function NuevoFeriadoDialog({
             icon={Save}
             busy={save.isPending}
             busyLabel="Guardando…"
-            disabled={!fecha || descripcion.trim().length < 3}
             onClick={() => {
-              save.mutate()
+              setIntentado(true)
+              if (fecha && descripcion.trim().length >= 3) save.mutate()
             }}
           >
             Agregar feriado
@@ -81,7 +89,7 @@ function NuevoFeriadoDialog({
           min={`${String(anio)}-01-01`}
           max={`${String(anio)}-12-31`}
           value={fecha}
-          error={problem?.fieldErrors.fecha}
+          error={faltaFecha ?? problem?.fieldErrors.fecha}
           onChange={(e) => {
             setFecha(e.target.value)
           }}
@@ -91,7 +99,7 @@ function NuevoFeriadoDialog({
           placeholder="Día de la Independencia"
           maxLength={200}
           value={descripcion}
-          error={problem?.fieldErrors.descripcion}
+          error={faltaDescripcion ?? problem?.fieldErrors.descripcion}
           hint="Como figura en el calendario oficial."
           onChange={(e) => {
             setDescripcion(e.target.value)

@@ -22,6 +22,8 @@ export function ActoCampos({
   problem,
   pistas = {},
   controles = [],
+  actoId,
+  otroActoSiempre = false,
 }: {
   ddjj: DeclaracionDetalle
   form: ActoForm
@@ -31,6 +33,11 @@ export function ActoCampos({
   pistas?: Partial<Record<Clave, ReactNode>>
   /** Avisos del libro de protocolo: cada uno va en un globo junto a su campo. */
   controles?: ControlProtocolo[]
+  /** Acto que se corrige: no cuenta como «escritura ya cargada». */
+  actoId?: string
+  /** Mostrar siempre «Otro acto de la misma escritura» (la planilla compara también los
+   * renglones todavía sin guardar). */
+  otroActoSiempre?: boolean
 }) {
   const globo = (campo: 'numero_escritura' | 'folio' | 'fecha_acto') => (
     <GloboControl controles={controles.filter((c) => CAMPO_DEL_CONTROL[c.codigo] === campo)} />
@@ -44,6 +51,20 @@ export function ActoCampos({
   // Con vademécum, la categoría solo se elige a mano para un acto que no está en él.
   const eligeCategoria = !conVademecum || form.fuera_de_vademecum
   const conValor = form.categoria === 'ESCRITURA_CON_VALOR'
+  // «Otro acto de la misma escritura» se pregunta solo si el número ya está cargado
+  // (Horacio, 01/12/2026), o si ya se marcó, para poder desmarcarlo.
+  const numero = /^\d+$/.test(form.numero_escritura.trim())
+    ? Number.parseInt(form.numero_escritura, 10)
+    : null
+  const yaCargada =
+    numero !== null &&
+    ddjj.actos.some(
+      (a) =>
+        a.id !== actoId &&
+        a.tipo_protocolo === form.tipo_protocolo &&
+        a.numero_escritura === numero,
+    )
+  const preguntaOtroActo = otroActoSiempre || yaCargada || form.acto_multiple
   const bind = (
     key:
       | 'numero_escritura'
@@ -123,10 +144,13 @@ export function ActoCampos({
           onChange={(e) => {
             onChange({ tipo_protocolo: e.target.value as TipoProtocolo })
           }}
-          options={(Object.keys(PROTOCOLO) as TipoProtocolo[]).map((p) => ({
-            value: p,
-            label: PROTOCOLO[p],
-          }))}
+          options={[
+            ...(form.tipo_protocolo ? [] : [{ value: '', label: 'Elegí el protocolo' }]),
+            ...(Object.keys(PROTOCOLO) as TipoProtocolo[]).map((p) => ({
+              value: p,
+              label: PROTOCOLO[p],
+            })),
+          ]}
         />
         {pistas.tipo_protocolo && (
           <p className="mt-1.5 text-sm text-ink-muted">{pistas.tipo_protocolo}</p>
@@ -156,7 +180,7 @@ export function ActoCampos({
       </div>
       <div>
         <Field
-          label="Folio (opcional)"
+          label="Folio"
           inputMode="numeric"
           className="[&_input]:tabular-nums"
           hint={pistas.folio}
@@ -164,23 +188,29 @@ export function ActoCampos({
         />
         {globo('folio')}
       </div>
-      <label className="flex min-h-11 cursor-pointer items-start gap-3 sm:col-span-2">
-        <input
-          type="checkbox"
-          checked={form.acto_multiple}
-          onChange={(e) => {
-            onChange({ acto_multiple: e.target.checked })
-          }}
-          className="mt-0.5 size-5 shrink-0 cursor-pointer accent-brand-800"
-        />
-        <span className="text-sm">
-          <span className="block font-medium text-ink">Otro acto de la misma escritura</span>
-          <span className="block text-ink-muted">
-            Por ejemplo, venta e hipoteca en una sola escritura: cargá primero un acto y después
-            cada uno de los demás con este mismo número.
+      {preguntaOtroActo && (
+        <label className="flex min-h-11 cursor-pointer items-start gap-3 sm:col-span-2">
+          <input
+            type="checkbox"
+            checked={form.acto_multiple}
+            onChange={(e) => {
+              onChange({ acto_multiple: e.target.checked })
+            }}
+            className="mt-0.5 size-5 shrink-0 cursor-pointer accent-brand-800"
+          />
+          <span className="text-sm">
+            <span className="block font-medium text-ink">
+              {yaCargada
+                ? `La escritura N° ${form.numero_escritura} ya está cargada: es otro acto de la misma escritura`
+                : 'Otro acto de la misma escritura'}
+            </span>
+            <span className="block text-ink-muted">
+              Por ejemplo, venta e hipoteca en una sola escritura. Marcalo para confirmar que cargás
+              otro acto con este mismo número.
+            </span>
           </span>
-        </span>
-      </label>
+        </label>
+      )}
       {form.acto_multiple && (
         <fieldset className="sm:col-span-2" aria-describedby={`${partesId}-ayuda`}>
           <legend className="text-sm font-medium text-ink">
@@ -228,7 +258,7 @@ export function ActoCampos({
       <Field
         className="sm:col-span-2"
         label="Naturaleza del acto"
-        placeholder="Compraventa, hipoteca, poder general…"
+        placeholder="Escribí acá la naturaleza del acto"
         maxLength={300}
         autoComplete="off"
         hint={pistas.naturaleza}

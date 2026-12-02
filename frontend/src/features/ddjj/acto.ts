@@ -7,13 +7,13 @@ import type {
   MotivoExencion,
   TipoProtocolo,
 } from './api'
-import { rangoPeriodo } from './labels'
 
 /** Valores del formulario de un acto, tal como se tipean. */
 export interface ActoForm {
   escribano_id: string
   categoria: CategoriaActo
-  tipo_protocolo: TipoProtocolo
+  /** '' hasta que quien carga lo elige: no se presupone (Horacio, 01/12/2026). */
+  tipo_protocolo: TipoProtocolo | ''
   numero_escritura: string
   folio: string
   fecha_acto: string
@@ -52,10 +52,10 @@ export function actoVacio(ddjj: DeclaracionDetalle): ActoForm {
   return {
     escribano_id: ddjj.escribanos[0]?.id ?? '',
     categoria: 'ESCRITURA_CON_VALOR',
-    tipo_protocolo: 'GENERAL',
+    tipo_protocolo: '',
     numero_escritura: '',
     folio: '',
-    fecha_acto: rangoPeriodo(ddjj.periodo).desde,
+    fecha_acto: '',
     naturaleza: '',
     base_imponible: '',
     vademecum_id: '',
@@ -113,7 +113,8 @@ export function actoInput(form: ActoForm): ActoInput {
   return {
     escribano_id: form.escribano_id,
     categoria: form.categoria,
-    tipo_protocolo: form.tipo_protocolo,
+    // Solo se envía un acto completo (`actoCompleto`), que ya tiene el protocolo elegido.
+    tipo_protocolo: form.tipo_protocolo as TipoProtocolo,
     numero_escritura: Number.parseInt(form.numero_escritura, 10),
     folio: form.folio ? Number.parseInt(form.folio, 10) : null,
     fecha_acto: form.fecha_acto,
@@ -140,7 +141,10 @@ export function actoCompleto(form: ActoForm, hayVademecum = false): boolean {
     elegido &&
     (!form.acto_multiple || form.mismas_partes !== null) &&
     form.escribano_id &&
+    form.tipo_protocolo !== '' &&
     /^\d+$/.test(form.numero_escritura) &&
+    // El folio es obligatorio (Horacio, 01/12/2026).
+    /^\d+$/.test(form.folio) &&
     form.fecha_acto &&
     form.naturaleza.trim().length >= 3 &&
     (form.categoria !== 'ESCRITURA_CON_VALOR' ||
@@ -194,26 +198,18 @@ function vademecumQueSigue(
   return categoriaQueSigue(categoria) === categoria ? (vademecumId ?? '') : ''
 }
 
-function entre(fecha: string, desde: string, hasta: string): string {
-  return fecha < desde ? desde : fecha > hasta ? hasta : fecha
-}
-
-/** Formulario del próximo acto, completado con lo más probable: mismo escribano, protocolo y
- * fecha que el último acto cargado, y el número de escritura que sigue en el año. */
-export function actoSugerido(ddjj: DeclaracionDetalle, hoy: string): ActoForm {
+/** Formulario del primer acto que se carga: mismo escribano y categoría que el último acto, pero
+ * sin protocolo, número ni fecha. Sugerirlos inducía errores: en una DDJJ atrasada el «número
+ * que sigue» es de otro mes (Horacio, 01/12/2026). Los controles avisan al escribirlos. */
+export function actoSugerido(ddjj: DeclaracionDetalle): ActoForm {
   const vacio = actoVacio(ddjj)
   const ultimo = ultimoActo(ddjj)
-  const { desde, hasta } = rangoPeriodo(ddjj.periodo)
-  const tipo = ultimo?.tipo_protocolo ?? vacio.tipo_protocolo
   const escribanoVigente = ddjj.escribanos.some((e) => e.id === ultimo?.escribano_id)
   return {
     ...vacio,
     escribano_id: ultimo && escribanoVigente ? ultimo.escribano_id : vacio.escribano_id,
-    tipo_protocolo: tipo,
     categoria: categoriaQueSigue(ultimo?.categoria),
     vademecum_id: vademecumQueSigue(ultimo?.categoria, ultimo?.vademecum_id),
-    fecha_acto: ultimo?.fecha_acto ?? entre(hoy, desde, hasta),
-    numero_escritura: String(ddjj.proximos_numeros[tipo]),
   }
 }
 
@@ -221,7 +217,9 @@ export function actoSugerido(ddjj: DeclaracionDetalle, hoy: string): ActoForm {
  * pasa al número de escritura que sigue. */
 export function actoSiguiente(guardado: ActoForm, ddjj: DeclaracionDetalle): ActoForm {
   const numero = Number.parseInt(guardado.numero_escritura, 10)
-  const proximo = Math.max(ddjj.proximos_numeros[guardado.tipo_protocolo], numero + 1)
+  const proximo = guardado.tipo_protocolo
+    ? Math.max(ddjj.proximos_numeros[guardado.tipo_protocolo], numero + 1)
+    : numero + 1
   return {
     ...actoVacio(ddjj),
     escribano_id: guardado.escribano_id,

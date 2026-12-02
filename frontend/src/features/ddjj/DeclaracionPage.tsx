@@ -13,7 +13,7 @@ import {
   Trash2,
   Wallet,
 } from 'lucide-react'
-import { useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 
 import { StatusIndicator } from '../../components/StatusIndicator'
@@ -471,18 +471,12 @@ function ActoDialog({
   onClose: () => void
 }) {
   const invalidate = useInvalidate(ddjj.id)
-  // Completado con lo más probable: mismo escribano, protocolo y fecha que el último acto, y
-  // el número de escritura que sigue.
+  // Sin protocolo, número ni fecha presupuestos (Horacio, 01/12/2026): desde la pestaña de un
+  // protocolo, ese protocolo.
   const [form, setForm] = useState(() => {
     if (acto) return formDeActo(acto)
-    const sugerido = actoSugerido(ddjj, todayIso())
-    return protocolo && protocolo !== sugerido.tipo_protocolo
-      ? {
-          ...sugerido,
-          tipo_protocolo: protocolo,
-          numero_escritura: String(ddjj.proximos_numeros[protocolo]),
-        }
-      : sugerido
+    const sugerido = actoSugerido(ddjj)
+    return protocolo ? { ...sugerido, tipo_protocolo: protocolo } : sugerido
   })
   const [agregado, setAgregado] = useState<string | null>(null)
   const { verificacion, bloqueado, actualizando } = useVerificacionActo(ddjj.id, form, acto?.id)
@@ -520,7 +514,7 @@ function ActoDialog({
       description={
         acto
           ? 'Cambiá lo que esté mal y guardá. El acto anterior queda registrado en la auditoría.'
-          : `Acto autorizado en ${formatPeriodo(ddjj.periodo)} por un escribano del registro. Viene completado con los datos del último acto: cambiá solo lo que difiere.`
+          : `Acto autorizado en ${formatPeriodo(ddjj.periodo)} por un escribano del registro.`
       }
       footer={
         <>
@@ -555,25 +549,14 @@ function ActoDialog({
     >
       <div className="grid gap-4">
         {agregado && <Alert tone="success">{agregado}</Alert>}
-        {problem && <Alert tone="danger">{problem.detail}</Alert>}
         <ActoCampos
           ddjj={ddjj}
           form={form}
           problem={problem}
           controles={verificacion?.controles}
+          actoId={acto?.id}
           onChange={(cambio) => {
-            setForm((f) => {
-              const nuevo = { ...f, ...cambio }
-              // Al cambiar de protocolo, el número sugerido pasa al que sigue en ese protocolo.
-              if (
-                cambio.tipo_protocolo &&
-                cambio.tipo_protocolo !== f.tipo_protocolo &&
-                f.numero_escritura === String(ddjj.proximos_numeros[f.tipo_protocolo])
-              ) {
-                nuevo.numero_escritura = String(ddjj.proximos_numeros[cambio.tipo_protocolo])
-              }
-              return nuevo
-            })
+            setForm((f) => ({ ...f, ...cambio }))
           }}
         />
         <ResultadoVerificacion
@@ -581,8 +564,24 @@ function ActoDialog({
           actualizando={actualizando}
           avisosEnCampos
         />
+        {/* Junto a los botones, no arriba del todo: así se ve sin volver a subir
+            (Horacio, 01/12/2026). */}
+        {problem && <ErrorJuntoAlBoton detail={problem.detail} />}
       </div>
     </Dialog>
+  )
+}
+
+/** Error al guardar un acto: al aparecer se desplaza a la vista, junto a los botones. */
+function ErrorJuntoAlBoton({ detail }: { detail: string }) {
+  const ref = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    ref.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+  }, [detail])
+  return (
+    <div ref={ref} role="alert">
+      <Alert tone="danger">{detail}</Alert>
+    </div>
   )
 }
 
@@ -686,7 +685,8 @@ function ActosPanel({
   criterio: CriterioPluralidad | null
 }) {
   const editable = ddjj.estado === 'BORRADOR' && ddjj.puede_operar
-  const [agregando, setAgregando] = useState<TipoProtocolo | null>(null)
+  // 'ELEGIR': desde «Agregar acto», sin protocolo presupuesto.
+  const [agregando, setAgregando] = useState<TipoProtocolo | 'ELEGIR' | null>(null)
   const [quitando, setQuitando] = useState<Acto | null>(null)
   const [corrigiendo, setCorrigiendo] = useState<Acto | null>(null)
   // La planilla de carga está abierta siempre que la DDJJ se pueda editar (nueva o con actos).
@@ -737,7 +737,7 @@ function ActosPanel({
               icon={Plus}
               disabled={ddjj.escribanos.length === 0}
               onClick={() => {
-                setAgregando('GENERAL')
+                setAgregando('ELEGIR')
               }}
             >
               Agregar acto
@@ -816,7 +816,7 @@ function ActosPanel({
         key={`acto-${agregando ?? 'cerrado'}`}
         ddjj={ddjj}
         open={agregando !== null}
-        protocolo={agregando ?? undefined}
+        protocolo={agregando === 'ELEGIR' ? undefined : (agregando ?? undefined)}
         onClose={() => {
           setAgregando(null)
         }}

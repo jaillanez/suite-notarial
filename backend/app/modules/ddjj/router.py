@@ -467,13 +467,19 @@ async def list_declaraciones(
     session: SessionDep,
     page: PageParamsDep,
     registro_id: uuid.UUID | None = None,
+    numero_registro: Annotated[int | None, Query(gt=0, le=100_000)] = None,
     periodo: Annotated[Periodo | None, Query()] = None,
     estado: EstadoDDJJ | None = None,
 ) -> Page[DeclaracionOut]:
     items, total = await service.list_declaraciones(
         session,
         principal,
-        service.FiltroDeclaraciones(registro_id=registro_id, periodo=periodo, estado=estado),
+        service.FiltroDeclaraciones(
+            registro_id=registro_id,
+            numero_registro=numero_registro,
+            periodo=periodo,
+            estado=estado,
+        ),
         page,
     )
     return Page(

@@ -162,7 +162,7 @@ describe('carga desde la minuta (Human in Command)', () => {
     const confirmar = screen.getByRole('button', { name: 'Confirmar y agregar el acto' })
     expect(confirmar).toBeDisabled()
 
-    fireEvent.change(screen.getByLabelText('Folio (opcional)'), { target: { value: '346' } })
+    fireEvent.change(screen.getByLabelText('Folio'), { target: { value: '346' } })
     expect(screen.getByText('Corregido. La Suite había sugerido 345.')).toBeInTheDocument()
     fireEvent.click(screen.getByLabelText(/Revisé los datos contra la minuta/))
     expect(confirmar).toBeEnabled()

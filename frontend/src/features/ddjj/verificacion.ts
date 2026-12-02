@@ -20,7 +20,8 @@ export function datosAVerificar(form: ActoForm, excluir?: string): VerificacionA
   }
   const precioOAvaluo = conPrecioOAvaluo(form)
   return {
-    tipo_protocolo: form.tipo_protocolo,
+    // Sin protocolo elegido no se consulta (ver `useVerificacionActo`).
+    tipo_protocolo: form.tipo_protocolo || 'GENERAL',
     numero_escritura: entero(form.numero_escritura),
     folio: entero(form.folio),
     fecha_acto: /^\d{4}-\d{2}-\d{2}$/.test(form.fecha_acto) ? form.fecha_acto : null,
@@ -54,6 +55,7 @@ export function useVerificacionActo(ddjjId: string, form: ActoForm, excluir?: st
   const query = useQuery({
     queryKey: ['ddjj', 'verificacion', ddjjId, enviado],
     queryFn: () => verificarActo(ddjjId, enviado),
+    enabled: form.tipo_protocolo !== '',
     placeholderData: keepPreviousData,
     staleTime: 10_000,
   })

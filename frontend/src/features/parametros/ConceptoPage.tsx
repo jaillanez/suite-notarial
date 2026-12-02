@@ -137,6 +137,18 @@ function ProponerDialog({
     },
   })
   const problem = save.isError ? toProblem(save.error) : null
+  // El botón no se apaga en silencio (Horacio no podía proponer el aporte médico, 01/12/2026):
+  // al tocarlo se marca lo que falta.
+  const [intentado, setIntentado] = useState(false)
+  const faltan: Partial<Record<keyof typeof form, string>> = {
+    fecha_desde: !form.fecha_desde ? 'Indicá desde qué fecha rige.' : undefined,
+    resolucion_respaldo:
+      form.resolucion_respaldo.trim().length < 3
+        ? 'Indicá la resolución que la respalda (mínimo 3 caracteres).'
+        : undefined,
+    motivo: form.motivo.trim().length < 5 ? 'Escribí el motivo (mínimo 5 caracteres).' : undefined,
+  }
+  const valido = !faltan.fecha_desde && !faltan.resolucion_respaldo && !faltan.motivo
   const bind = (
     key: Exclude<keyof typeof form, 'regla_redondeo' | 'periodo_tasa' | 'criterio'>,
   ) => ({
@@ -144,7 +156,7 @@ function ProponerDialog({
     onChange: (e: { target: { value: string } }) => {
       setForm((f) => ({ ...f, [key]: e.target.value }))
     },
-    error: problem?.fieldErrors[key],
+    error: (intentado ? faltan[key] : undefined) ?? problem?.fieldErrors[key],
   })
   const money = { inputMode: 'decimal' as const, className: '[&_input]:tabular-nums' }
 
@@ -177,13 +189,9 @@ function ProponerDialog({
             icon={Save}
             busy={save.isPending}
             busyLabel="Enviando…"
-            disabled={
-              !form.fecha_desde ||
-              form.resolucion_respaldo.trim().length < 3 ||
-              form.motivo.trim().length < 5
-            }
             onClick={() => {
-              save.mutate()
+              setIntentado(true)
+              if (valido) save.mutate()
             }}
           >
             {corrigiendo ? 'Guardar corrección' : 'Proponer'}

@@ -16,7 +16,7 @@ const BASE: ActoForm = {
   categoria: 'EXENTO',
   tipo_protocolo: 'GENERAL',
   numero_escritura: '12',
-  folio: '',
+  folio: '7',
   fecha_acto: '2026-09-15',
   naturaleza: 'Compraventa',
   base_imponible: '',
@@ -29,6 +29,14 @@ const BASE: ActoForm = {
   motivo_exencion: '',
   detalle_exencion: '',
 }
+
+describe('datos obligatorios', () => {
+  it('el protocolo y el folio son obligatorios (Horacio, 01/12/2026)', () => {
+    expect(actoCompleto(BASE)).toBe(true)
+    expect(actoCompleto({ ...BASE, folio: '' })).toBe(false)
+    expect(actoCompleto({ ...BASE, tipo_protocolo: '' })).toBe(false)
+  })
+})
 
 describe('acto exento', () => {
   it('el motivo es optativo; si es otro, lleva el detalle', () => {
@@ -110,31 +118,30 @@ describe('carga rápida', () => {
       proximos_numeros: { GENERAL: 43, AUXILIAR: 5 },
     }) as unknown as DeclaracionDetalle
 
-  it('sin actos propone hoy (dentro del período) y el número que sigue en el año', () => {
-    const form = actoSugerido(ddjj([]), '2026-10-23')
-    expect(form.fecha_acto).toBe('2026-09-30')
-    expect(form.numero_escritura).toBe('43')
+  it('no presupone protocolo, número ni fecha (Horacio, 01/12/2026)', () => {
+    const form = actoSugerido(ddjj([]))
+    expect(form.tipo_protocolo).toBe('')
+    expect(form.fecha_acto).toBe('')
+    expect(form.numero_escritura).toBe('')
     expect(form.escribano_id).toBe('e1')
   })
 
-  it('toma la fecha, el escribano y el protocolo del acto más reciente', () => {
+  it('toma el escribano del acto más reciente, pero no su fecha ni el número', () => {
     const form = actoSugerido(
       ddjj([
         acto({ fecha_acto: '2026-09-20', numero_escritura: 42, naturaleza: 'Hipoteca' }),
         acto({ fecha_acto: '2026-09-05', numero_escritura: 41 }),
       ]),
-      '2026-10-23',
     )
-    expect(form.fecha_acto).toBe('2026-09-20')
+    expect(form.fecha_acto).toBe('')
     expect(form.escribano_id).toBe('e2')
-    expect(form.numero_escritura).toBe('43')
+    expect(form.numero_escritura).toBe('')
     expect(form.naturaleza).toBe('')
   })
 
   it('después de un exento vuelve a escritura con valor', () => {
     const form = actoSugerido(
       ddjj([acto({ categoria: 'EXENTO', motivo_exencion: 'CONVENIO_IPV' })]),
-      '2026-10-23',
     )
     expect(form.categoria).toBe('ESCRITURA_CON_VALOR')
   })

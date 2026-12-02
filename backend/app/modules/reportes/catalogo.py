@@ -112,7 +112,6 @@ def _escribanos(f: Filtros) -> Consulta:
     registro = aliased(RegistroNotarial)
     stmt = (
         select(
-            Escribano.matricula_numero.label("matricula"),
             (Persona.apellido + ", " + Persona.nombre).label("apellido_nombre"),
             Persona.cuit.label("cuit"),
             Escribano.estado_matricula.label("estado"),
@@ -134,12 +133,7 @@ def _escribanos(f: Filtros) -> Consulta:
         stmt = stmt.where(registro.departamento == f["departamento"])
     if "q" in f:
         like = f"%{f['q'].lower()}%"
-        stmt = stmt.where(
-            or_(
-                func.lower(Persona.apellido + ", " + Persona.nombre).like(like),
-                cast(Escribano.matricula_numero, String) == f["q"],
-            )
-        )
+        stmt = stmt.where(func.lower(Persona.apellido + ", " + Persona.nombre).like(like))
     return stmt.order_by(Persona.apellido, Persona.nombre, Escribano.id)
 
 
@@ -147,11 +141,11 @@ ESCRIBANOS = Reporte(
     codigo="ESCRIBANOS",
     construir=_escribanos,
     titulo="Padrón de escribanos",
-    descripcion="Matriculados con su estado, cargo vigente y registro.",
+    descripcion="Escribanos con su estado, cargo vigente y registro.",
     permiso=Perm.ESCRIBANOS_READ,
     sensible=True,
     columnas=(
-        Columna("matricula", "Matrícula", Tipo.ENTERO, vacio=A_COMPLETAR),
+        # Sin número de matrícula: la Caja no tiene ese dato (Horacio, 01/12/2026).
         Columna("apellido_nombre", "Apellido y nombre"),
         Columna("cuit", "CUIT", Tipo.CUIT, vacio=A_COMPLETAR),
         Columna("estado", "Estado"),
@@ -172,7 +166,7 @@ ESCRIBANOS = Reporte(
         Columna("telefono", "Teléfono", visible=False),
     ),
     filtros=(
-        Filtro("q", "Apellido, nombre o matrícula", TipoFiltro.TEXTO),
+        Filtro("q", "Apellido o nombre", TipoFiltro.TEXTO),
         Filtro(
             "estado",
             "Estado de la matrícula",
@@ -515,12 +509,13 @@ APORTES_PERIODO = Reporte(
 
 # --------------------------------------------------------------------------- actos declarados
 
+# Forma de aporte con los nombres de la planilla de la Caja (Horacio, 01/12/2026).
 CATEGORIA_TEXTO = {
-    CategoriaActo.ESCRITURA_CON_VALOR.value: "Escritura con valor",
-    CategoriaActo.ACTA_O_PODER.value: "Acta o poder",
-    CategoriaActo.OTRO_ACTO.value: "Otro acto sin valor",
-    CategoriaActo.SIN_EFECTO.value: "Sin efecto",
+    CategoriaActo.ESCRITURA_CON_VALOR.value: "Variable",
+    CategoriaActo.ACTA_O_PODER.value: "Fijo menor",
+    CategoriaActo.OTRO_ACTO.value: "Fijo mayor",
     CategoriaActo.EXENTO.value: "Exento",
+    CategoriaActo.SIN_EFECTO.value: "Sin efecto",
 }
 PAGO_DDJJ = {
     "PAGADA": "Pagada",
@@ -599,7 +594,8 @@ ACTOS = Reporte(
     titulo="Actos declarados",
     descripcion=(
         "Cada acto de las declaraciones presentadas, con su base y su aporte, y el pago de las "
-        "boletas de esa declaración. Se filtra por tipo de acto, naturaleza y período."
+        "boletas de esa declaración. Se filtra por forma de aporte (variable, fijo mayor, fijo "
+        "menor o exento), naturaleza y período."
     ),
     permiso=Perm.REPORTS_FINANCIAL,
     columnas=(
@@ -610,7 +606,7 @@ ACTOS = Reporte(
         Columna("protocolo", "Protocolo", visible=False),
         Columna("escritura", "Escritura", Tipo.ENTERO),
         Columna("fecha_acto", "Fecha", Tipo.FECHA),
-        Columna("categoria", "Tipo de acto"),
+        Columna("categoria", "Forma de aporte"),
         Columna("naturaleza", "Naturaleza"),
         Columna("motivo_exencion", "Motivo de la exención", visible=False, vacio="—"),
         Columna("base_imponible", "Base imponible", Tipo.MONEDA, total=True),
@@ -621,7 +617,7 @@ ACTOS = Reporte(
         *PERIODOS,
         Filtro(
             "categoria",
-            "Tipo de acto",
+            "Forma de aporte",
             TipoFiltro.OPCIONES,
             tuple(CATEGORIA_TEXTO.items()),
         ),
@@ -731,7 +727,6 @@ def _sin_ddjj_o_pago(f: Filtros) -> Consulta:
     stmt = (
         select(
             literal(periodo).label("periodo"),
-            Escribano.matricula_numero.label("matricula"),
             _nombre(Persona).label("escribano"),
             RegistroNotarial.numero_registro.label("registro"),
             case(CARGO_TEXTO, value=Adscripcion.cargo, else_=Adscripcion.cargo).label("cargo"),
@@ -785,14 +780,13 @@ SIN_DDJJ_O_PAGO = Reporte(
     sensible=True,
     columnas=(
         Columna("periodo", "Período", Tipo.PERIODO),
-        Columna("matricula", "Matrícula", Tipo.ENTERO, vacio=A_COMPLETAR),
         Columna("escribano", "Escribano"),
         Columna("registro", "Registro", Tipo.ENTERO),
         Columna("cargo", "Cargo"),
         Columna("ddjj", "DDJJ del registro"),
         Columna("pago", "Su boleta"),
         Columna("licencia", "En licencia"),
-        Columna("estado_matricula", "Matrícula", visible=False),
+        Columna("estado_matricula", "Estado", visible=False),
         Columna("departamento", "Departamento", visible=False),
         Columna("email", "Correo", visible=False),
         Columna("telefono", "Teléfono", visible=False),
@@ -1557,8 +1551,9 @@ _COLUMNAS_PROTOCOLO = (
 
 def _filtros_protocolo(*, con_registro: bool) -> tuple[Filtro, ...]:
     return (
-        Filtro("anio", "Año de la escritura", TipoFiltro.ENTERO, ayuda="Por ejemplo, 2026"),
+        # El registro primero: es el filtro que más usa la Caja (Horacio, 01/12/2026).
         *((Filtro("registro", "N° de registro", TipoFiltro.ENTERO),) if con_registro else ()),
+        Filtro("anio", "Año de la escritura", TipoFiltro.ENTERO, ayuda="Por ejemplo, 2026"),
         Filtro("protocolo", "Protocolo", TipoFiltro.OPCIONES, tuple(PROTOCOLO_TEXTO.items())),
         Filtro("escritura", "N° de escritura", TipoFiltro.ENTERO),
     )

@@ -294,11 +294,13 @@ async def test_datos_a_completar_iguales_en_pantalla_y_exportacion(
     meta = await staff.get("/api/v1/reportes")
     reporte = next(r for r in meta.json() if r["codigo"] == "ESCRIBANOS")
     columnas = {c["key"]: c for c in reporte["columnas"]}
-    assert columnas["matricula"]["vacio"] == columnas["cuit"]["vacio"] == "A completar"
+    assert columnas["cuit"]["vacio"] == "A completar"
+    # Sin número de matrícula: la Caja no tiene ese dato (Horacio, 01/12/2026).
+    assert "matricula" not in columnas
     pantalla = await _pantalla(staff, "ESCRIBANOS", q="acompletar")
     assert pantalla["total"] == 1
     fila = pantalla["filas"][0]
-    assert fila["matricula"] is None and fila["cuit"] is None
+    assert fila["cuit"] is None
 
     claves = [c.key for c in REPORTES["ESCRIBANOS"].columnas]
     csv_r = await staff.get(
@@ -306,7 +308,7 @@ async def test_datos_a_completar_iguales_en_pantalla_y_exportacion(
     )
     filas_csv = list(csv.reader(io.StringIO(csv_r.content.decode("utf-8-sig")), delimiter=";"))
     dato = dict(zip(claves, filas_csv[1], strict=True))
-    assert dato["matricula"] == dato["cuit"] == dato["fecha_matriculacion"] == "A completar"
+    assert dato["cuit"] == dato["fecha_matriculacion"] == "A completar"
 
     xlsx = await staff.get(
         "/api/v1/reportes/ESCRIBANOS/export", params={"formato": "xlsx", "q": "acompletar"}
@@ -314,5 +316,4 @@ async def test_datos_a_completar_iguales_en_pantalla_y_exportacion(
     hoja = load_workbook(io.BytesIO(xlsx.content)).active
     assert hoja is not None
     valores = [c.value for c in hoja[ENCABEZADO_XLSX + 1]]
-    assert valores[claves.index("matricula")] == "A completar"
     assert valores[claves.index("cuit")] == "A completar"

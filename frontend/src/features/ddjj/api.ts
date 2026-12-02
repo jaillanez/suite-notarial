@@ -316,6 +316,8 @@ export async function fetchDeclaraciones(params: {
   pageSize: number
   periodo: string
   estado: EstadoDDJJ | ''
+  /** N° de registro ('' sin filtro). */
+  registro?: string
 }): Promise<Page<Declaracion>> {
   return (
     await api.get<Page<Declaracion>>(`${P}/declaraciones`, {
@@ -324,6 +326,7 @@ export async function fetchDeclaraciones(params: {
         page_size: params.pageSize,
         periodo: params.periodo || undefined,
         estado: params.estado || undefined,
+        numero_registro: params.registro || undefined,
       },
     })
   ).data

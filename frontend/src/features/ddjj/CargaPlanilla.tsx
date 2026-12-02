@@ -259,7 +259,7 @@ export function CargaPlanilla({
     abierto: false,
     error: null,
   })
-  const [renglones, setRenglones] = useState<Renglon[]>(() => [nuevo(actoSugerido(ddjj, hoy))])
+  const [renglones, setRenglones] = useState<Renglon[]>(() => [nuevo(actoSugerido(ddjj))])
   const [escribanoLote, setEscribanoLote] = useState(() => renglones[0]?.form.escribano_id ?? '')
   const [guardando, setGuardando] = useState<number | null>(null)
   const [aviso, setAviso] = useState<string | null>(null)
@@ -296,7 +296,7 @@ export function CargaPlanilla({
     const renglon = nuevo(
       ultimo
         ? actoSiguiente(ultimo.form, ddjj)
-        : { ...actoSugerido(ddjj, hoy), escribano_id: escribanoLote },
+        : { ...actoSugerido(ddjj), escribano_id: escribanoLote },
     )
     setRenglones((rs) => [...rs, renglon])
     enfocar(renglon.clave, enfocarEn)
@@ -414,7 +414,7 @@ export function CargaPlanilla({
     // Siempre queda un renglón listo para seguir, con el número que sigue.
     setRenglones((rs) => {
       if (rs.length > 0) return rs
-      const base = { ...actoSugerido(ddjj, hoy), escribano_id: escribanoLote }
+      const base = { ...actoSugerido(ddjj), escribano_id: escribanoLote }
       const ultimo = completos.at(guardados - 1)
       return [nuevo(ultimo ? actoSiguiente(ultimo.form, ddjj) : base)]
     })
@@ -526,15 +526,14 @@ export function CargaPlanilla({
                         {...celda('protocolo')}
                         value={form.tipo_protocolo}
                         onChange={(e) => {
-                          const tipo = e.target.value as ActoForm['tipo_protocolo']
                           cambiarForm(renglon.clave, {
-                            tipo_protocolo: tipo,
-                            numero_escritura: String(ddjj.proximos_numeros[tipo]),
+                            tipo_protocolo: e.target.value as ActoForm['tipo_protocolo'],
                           })
                         }}
                         aria-label={`Protocolo, renglón ${n}`}
                         className={`${CELDA} cursor-pointer appearance-none border-line-strong pr-7`}
                       >
+                        {form.tipo_protocolo === '' && <option value="">Elegí</option>}
                         {(['GENERAL', 'AUXILIAR'] as const).map((t) => (
                           <option key={t} value={t}>
                             {PROTOCOLO_CORTO[t]}
@@ -801,6 +800,7 @@ export function CargaPlanilla({
                       ddjj={ddjj}
                       form={form}
                       problem={renglon.error}
+                      otroActoSiempre
                       onChange={(cambio) => {
                         setRenglones((rs) =>
                           rs.map((r) =>
