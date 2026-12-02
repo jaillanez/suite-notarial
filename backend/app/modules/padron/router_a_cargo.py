@@ -58,7 +58,7 @@ async def designacion_out(
     abierta = item.estado in a_cargo.ABIERTAS
     aprobada = item.estado == EstadoDesignacion.APROBADA.value
     hoy = today_local()
-    con_actos = gestiona and await a_cargo.tiene_actos(session, item)
+    declarada = gestiona and await a_cargo.declarada(session, item)
 
     async def correo(user_id: uuid.UUID | None) -> str | None:
         if not personal or user_id is None:
@@ -90,9 +90,9 @@ async def designacion_out(
             and item.estado == EstadoDesignacion.PENDIENTE.value
             and item.created_by_user_id != principal.user.id
         ),
-        puede_anular=gestiona and abierta and not con_actos,
+        puede_anular=gestiona and abierta and not declarada,
         puede_terminar=(
-            gestiona and aprobada and item.fecha_hasta > item.fecha_desde and not con_actos
+            gestiona and aprobada and item.fecha_hasta > item.fecha_desde and not declarada
         ),
         puede_fijar_aporte=a_cargo.es_personal(principal) and abierta,
     )
