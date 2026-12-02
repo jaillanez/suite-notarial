@@ -261,15 +261,17 @@ describe('alta de escribano con lectura del DNI', () => {
       target: { value: '2026-10-01' },
     })
     const alta = screen.getByRole('button', { name: 'Dar de alta' })
-    expect(alta).toBeDisabled()
+    // Sin la revisión no se da de alta, y se explica qué falta (no un botón apagado).
+    expect(alta).toBeEnabled()
+    fireEvent.click(alta)
+    expect(await screen.findByText(/Marcá «Revisé los datos personales/)).toBeInTheDocument()
+    expect(iaApi.ratificarEscribano).not.toHaveBeenCalled()
     const revision = screen.getByLabelText(/Revisé los datos personales contra el DNI/)
     fireEvent.click(revision)
-    expect(alta).toBeEnabled()
     // Un cambio posterior exige volver a revisar.
     fireEvent.change(screen.getByLabelText('Nombre'), { target: { value: 'María José' } })
-    expect(alta).toBeDisabled()
+    expect(revision).not.toBeChecked()
     fireEvent.click(revision)
-    expect(alta).toBeEnabled()
     fireEvent.click(alta)
 
     expect(await screen.findByText('Ficha del escribano')).toBeInTheDocument()
