@@ -279,15 +279,13 @@ async def _fechas_sin_cargo(
     return sin_cargo
 
 
-async def ultimo_acto_respaldado(session: AsyncSession, item: DesignacionACargo) -> date | None:
-    """Fecha del último acto declarado que solo esta designación respalda (None: ninguno).
+async def tiene_actos(session: AsyncSession, item: DesignacionACargo) -> bool:
+    """Si el designado ya declaró algún acto vigente en el registro dentro del período.
 
-    Con actos, la designación no se puede anular, y solo se termina antes si queda margen
-    después del último (Horacio, 01/12/2026: no ofrecer lo que después se rechaza)."""
-    if item.estado != EstadoDesignacion.APROBADA.value:
-        return None
-    fechas = await session.scalars(
-        select(Acto.fecha_acto)
+    Con actos declarados la designación no se anula ni se termina antes, sin importar si otro
+    cargo también los respalda (Horacio, 02/12/2026: no ofrecer ninguna de las dos)."""
+    primero = await session.scalar(
+        select(Acto.id)
         .join(DeclaracionJurada, DeclaracionJurada.id == Acto.ddjj_id)
         .where(
             DeclaracionJurada.registro_id == item.registro_id,
@@ -296,13 +294,9 @@ async def ultimo_acto_respaldado(session: AsyncSession, item: DesignacionACargo)
             Acto.fecha_acto >= item.fecha_desde,
             Acto.fecha_acto <= item.fecha_hasta,
         )
-        .distinct()
-        .order_by(Acto.fecha_acto.desc())
+        .limit(1)
     )
-    for fecha in fechas.all():
-        if await _fechas_sin_cargo(session, item, [fecha]):
-            return fecha
-    return None
+    return primero is not None
 
 
 # --------------------------------------------------------------------------- lectura
@@ -670,13 +664,8 @@ async def anular(
     await _exigir_gestion(session, principal, item.registro_id)
     if item.estado not in ABIERTAS:
         raise _conflict("La designación ya está rechazada o anulada.")
-    if item.estado == EstadoDesignacion.APROBADA.value:
-        actos = await _actos_sin_cargo(session, item, item.fecha_desde, item.fecha_hasta)
-        if actos:
-            raise _conflict(
-                "El escribano a cargo ya declaró actos en esas fechas: no se puede anular. "
-                "Terminala antes con la fecha del último acto."
-            )
+    if await tiene_actos(session, item):
+        raise _conflict("El escribano a cargo ya declaró actos en esas fechas: no se puede anular.")
     antes = _snapshot(item)
     item.estado = EstadoDesignacion.ANULADA.value
     item.resuelta_por_user_id = actor.id
@@ -715,13 +704,9 @@ async def terminar(
         raise _invalid(
             f"La nueva fecha hasta tiene que ser anterior al {_fecha(item.fecha_hasta)}."
         )
-    actos = await _actos_sin_cargo(
-        session, item, data.fecha_hasta + timedelta(days=1), item.fecha_hasta
-    )
-    if actos:
+    if await tiene_actos(session, item):
         raise _conflict(
-            "El escribano a cargo declaró actos después de esa fecha: elegí una fecha posterior "
-            "al último acto."
+            "El escribano a cargo ya declaró actos en esas fechas: no se puede terminar antes."
         )
     antes = _snapshot(item)
     item.fecha_hasta = data.fecha_hasta
