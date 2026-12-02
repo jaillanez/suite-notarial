@@ -6,7 +6,7 @@ import { Alert } from '../../components/ui/Alert'
 import { Button } from '../../components/ui/Button'
 import { Dialog } from '../../components/ui/Dialog'
 import { toProblem } from '../../lib/api'
-import { fetchDeclaracionPdf, nombreDeclaracionPdf } from './api'
+import { fetchDeclaracionPdf, nombreDeclaracionPdf, type EstadoDDJJ } from './api'
 
 /** Vista previa del PDF de la DDJJ: se ve antes de descargarlo. */
 export function VistaPreviaPdf({
@@ -15,7 +15,7 @@ export function VistaPreviaPdf({
   open,
   onClose,
 }: {
-  ddjj: { id: string; periodo: string; registro: { numero_registro: number } }
+  ddjj: { id: string; periodo: string; estado: EstadoDDJJ; registro: { numero_registro: number } }
   titulo: string
   open: boolean
   onClose: () => void
@@ -42,7 +42,12 @@ export function VistaPreviaPdf({
       open={open}
       size="ancho"
       title={titulo}
-      description="Revisalo antes de descargarlo. Es el mismo documento que se imprime."
+      description={
+        // Revisar tiene sentido mientras se carga; presentada ya no cambia (Horacio, 01/12/2026).
+        ddjj.estado === 'BORRADOR'
+          ? 'Revisalo antes de presentarla. Es el mismo documento que se imprime.'
+          : 'Declaración presentada. Es el mismo documento que se imprime.'
+      }
       onClose={onClose}
       footer={
         <>
