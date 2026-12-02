@@ -101,6 +101,22 @@ describe('padrón', () => {
     )
   })
 
+  it('al alta incompleta le dice qué falta en vez de apagar el botón', async () => {
+    renderWithProviders(<EscribanoNuevoPage />, {
+      path: '/padron/escribanos/nuevo',
+      user: CAJA,
+    })
+    fireEvent.change(screen.getByLabelText('Apellido'), { target: { value: 'Sarmiento' } })
+    const submit = screen.getByRole('button', { name: 'Dar de alta' })
+    expect(submit).toBeEnabled()
+    fireEvent.click(submit)
+
+    expect(await screen.findByText('Falta completar antes del alta')).toBeInTheDocument()
+    expect(screen.getByText('Completá el CUIT.')).toBeInTheDocument()
+    expect(screen.getByText('Completá la fecha de juramento.')).toBeInTheDocument()
+    expect(padronApi.createEscribano).not.toHaveBeenCalled()
+  })
+
   it('muestra los datos a completar y los carga una vez', async () => {
     const migrado: padronApi.EscribanoDetalle = {
       id: 'e9',

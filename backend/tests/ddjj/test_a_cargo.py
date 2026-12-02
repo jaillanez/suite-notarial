@@ -275,27 +275,36 @@ async def test_anular_y_terminar_respetan_los_actos_declarados(
     acto = escritura(designado.escribano, 20, "1000", fecha_acto="2026-10-15")
     assert (await _agregar(notario, ddjj["id"], acto)).status_code == 201
 
-    # Con actos declarados no se ofrece anular; terminar antes, solo si queda margen.
+    # Con actos declarados no se ofrece ni se acepta anular ni terminar antes
+    # (Horacio, 02/12/2026).
     vista = (await notario.get(f"/api/v1/a-cargo/{creada['id']}")).json()
     assert vista["puede_anular"] is False
-    assert vista["puede_terminar"] is True
+    assert vista["puede_terminar"] is False
 
     motivo = {"motivo": "Volvió el titular"}
     assert (
         await notario.post(f"/api/v1/a-cargo/{creada['id']}/anular", json=motivo)
     ).status_code == 409
-    antes_del_acto = await notario.post(
-        f"/api/v1/a-cargo/{creada['id']}/terminar", json={"fecha_hasta": "2026-10-10", **motivo}
+    for hasta in ("2026-10-10", "2026-10-20"):
+        rechazada = await notario.post(
+            f"/api/v1/a-cargo/{creada['id']}/terminar", json={"fecha_hasta": hasta, **motivo}
+        )
+        assert rechazada.status_code == 409
+        assert "no se puede terminar antes" in rechazada.json()["detail"]
+
+    # Si el acto se da de baja, vuelve a poder terminarse antes.
+    agregado = (await notario.get(f"/api/v1/ddjj/declaraciones/{ddjj['id']}")).json()["actos"][0]
+    baja = await notario.post(
+        f"/api/v1/ddjj/declaraciones/{ddjj['id']}/actos/{agregado['id']}/baja",
+        json={"motivo": "Cargado por error"},
     )
-    assert antes_del_acto.status_code == 409
+    assert baja.status_code == 204, baja.text
+    assert (await notario.get(f"/api/v1/a-cargo/{creada['id']}")).json()["puede_terminar"] is True
     terminada = await notario.post(
         f"/api/v1/a-cargo/{creada['id']}/terminar", json={"fecha_hasta": "2026-10-15", **motivo}
     )
     assert terminada.status_code == 200, terminada.text
     assert terminada.json()["fecha_hasta"] == "2026-10-15"
-    # El último acto es el último día: ya no hay margen (Horacio, 01/12/2026).
-    assert terminada.json()["puede_terminar"] is False
-    assert terminada.json()["puede_anular"] is False
     assert terminada.json()["rige_hoy"] is False
     assert str(escenario.registro.id) not in await _registros_operables(a_cargo_client)
 

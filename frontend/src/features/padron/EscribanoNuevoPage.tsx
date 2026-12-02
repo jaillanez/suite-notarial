@@ -120,6 +120,7 @@ export function EscribanoNuevoPage() {
   const [form, setForm] = useState(EMPTY)
   const [sugerencia, setSugerencia] = useState<Sugerencia | null>(null)
   const [revisado, setRevisado] = useState(false)
+  const [intentado, setIntentado] = useState(false)
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const input = (): EscribanoInput => ({
@@ -147,7 +148,17 @@ export function EscribanoNuevoPage() {
     },
   })
   const problem = create.isError ? toProblem(create.error) : null
-  const err = (field: string) => problem?.fieldErrors[field]
+  // Lo que falta se muestra al intentar el alta: el botón nunca queda apagado sin explicación.
+  const faltan: Partial<Record<keyof typeof EMPTY, string>> = {
+    ...(form.apellido.trim() ? {} : { apellido: 'Completá el apellido.' }),
+    ...(form.nombre.trim() ? {} : { nombre: 'Completá el nombre.' }),
+    ...(form.cuit.trim() ? {} : { cuit: 'Completá el CUIT.' }),
+    ...(form.numero_documento.trim() ? {} : { numero_documento: 'Completá el número.' }),
+    ...(form.fecha_matriculacion ? {} : { fecha_matriculacion: 'Completá la fecha de juramento.' }),
+  }
+  const faltaRevisar = sugerencia !== null && !revisado
+  const err = (field: string) =>
+    (intentado ? faltan[field as keyof typeof EMPTY] : undefined) ?? problem?.fieldErrors[field]
   const bind = (key: keyof typeof EMPTY) => ({
     value: form[key],
     onChange: (e: { target: { value: string } }) => {
@@ -193,16 +204,10 @@ export function EscribanoNuevoPage() {
     setSugerencia(null)
     setRevisado(false)
   }
-  const ready =
-    (!sugerencia || revisado) &&
-    form.cuit &&
-    form.numero_documento &&
-    form.apellido &&
-    form.nombre &&
-    form.fecha_matriculacion
-
   const onSubmit = (event: SyntheticEvent) => {
     event.preventDefault()
+    setIntentado(true)
+    if (Object.keys(faltan).length > 0 || faltaRevisar) return
     create.mutate()
   }
 
@@ -303,6 +308,17 @@ export function EscribanoNuevoPage() {
             Revisé los datos personales contra el DNI y confirmo que son correctos.
           </ConfirmacionHumana>
         )}
+        {intentado && (Object.keys(faltan).length > 0 || faltaRevisar) && (
+          <Alert tone="danger" title="Falta completar antes del alta">
+            {[
+              Object.keys(faltan).length > 0 && 'Revisá los campos marcados en rojo.',
+              faltaRevisar &&
+                'Marcá «Revisé los datos personales contra el DNI»: se desmarca si cambiás un dato después de marcarla.',
+            ]
+              .filter(Boolean)
+              .join(' ')}
+          </Alert>
+        )}
         <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
           <Link
             to="/padron/escribanos"
@@ -316,7 +332,6 @@ export function EscribanoNuevoPage() {
             icon={Save}
             busy={create.isPending}
             busyLabel="Guardando…"
-            disabled={!ready}
           >
             Dar de alta
           </Button>
