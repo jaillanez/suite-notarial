@@ -227,6 +227,34 @@ function renderFicha() {
   )
 }
 
+/** Protocolo, número, fecha y folio: el alta no los presupone (Horacio, 01/12/2026). */
+function completarLibro(dialogo: HTMLElement, numero = '102') {
+  fireEvent.change(within(dialogo).getByLabelText('Protocolo'), { target: { value: 'GENERAL' } })
+  fireEvent.change(within(dialogo).getByLabelText('N° de escritura'), {
+    target: { value: numero },
+  })
+  fireEvent.change(within(dialogo).getByLabelText('Fecha del acto'), {
+    target: { value: '2026-09-15' },
+  })
+  fireEvent.change(within(dialogo).getByLabelText('Folio'), { target: { value: '40' } })
+}
+
+/** Renglón de la planilla: protocolo, número, fecha y folio no vienen presupuestos. */
+function completarRenglon(n: number, numero: string, folio: string) {
+  fireEvent.change(screen.getByLabelText(`Protocolo, renglón ${String(n)}`), {
+    target: { value: 'GENERAL' },
+  })
+  fireEvent.change(screen.getByLabelText(`N° de escritura, renglón ${String(n)}`), {
+    target: { value: numero },
+  })
+  fireEvent.change(screen.getByLabelText(`Fecha del acto, renglón ${String(n)}`), {
+    target: { value: '2026-09-15' },
+  })
+  fireEvent.change(screen.getByLabelText(`Folio, renglón ${String(n)}`), {
+    target: { value: folio },
+  })
+}
+
 describe('etiquetas de DDJJ', () => {
   it('formatea y recorre períodos sin corrimientos de zona', () => {
     expect(formatPeriodo('2026-09')).toBe('09/2026')
@@ -378,6 +406,9 @@ describe('ficha de la DDJJ', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Agregar acto' }))
     // La planilla también está abierta: se mira solo el diálogo del alta.
     const dialogo = await screen.findByRole('dialog')
+    fireEvent.change(within(dialogo).getByLabelText('Protocolo'), {
+      target: { value: 'GENERAL' },
+    })
     fireEvent.change(within(dialogo).getByLabelText('N° de escritura'), {
       target: { value: '101' },
     })
@@ -393,7 +424,7 @@ describe('ficha de la DDJJ', () => {
     expect(within(dialogo).getByRole('button', { name: 'Agregar' })).toBeDisabled()
   })
 
-  it('carga rápida: viene completado con el último acto y sigue con el próximo número', async () => {
+  it('el alta no presupone protocolo, número ni fecha; al cargar otro sigue con el próximo número', async () => {
     vi.mocked(apiModule.fetchDeclaracion).mockResolvedValue({
       ...DDJJ,
       proximos_numeros: { GENERAL: 102, AUXILIAR: 1 },
@@ -406,9 +437,21 @@ describe('ficha de la DDJJ', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Agregar acto' }))
     // La planilla también está abierta: se mira solo el diálogo del alta.
     const dialogo = await screen.findByRole('dialog')
-    // Número que sigue y la fecha del último acto, sin tipear.
-    expect(within(dialogo).getByLabelText('N° de escritura')).toHaveValue('102')
-    expect(within(dialogo).getByLabelText('Fecha del acto')).toHaveValue('2026-09-15')
+    // Nada presupuesto (Horacio, 01/12/2026): en una DDJJ atrasada el «número que sigue» es
+    // de otro mes.
+    expect(within(dialogo).getByLabelText('Protocolo')).toHaveValue('')
+    expect(within(dialogo).getByLabelText('N° de escritura')).toHaveValue('')
+    expect(within(dialogo).getByLabelText('Fecha del acto')).toHaveValue('')
+    fireEvent.change(within(dialogo).getByLabelText('Protocolo'), {
+      target: { value: 'GENERAL' },
+    })
+    fireEvent.change(within(dialogo).getByLabelText('N° de escritura'), {
+      target: { value: '102' },
+    })
+    fireEvent.change(within(dialogo).getByLabelText('Fecha del acto'), {
+      target: { value: '2026-09-15' },
+    })
+    fireEvent.change(within(dialogo).getByLabelText('Folio'), { target: { value: '40' } })
     fireEvent.change(within(dialogo).getByLabelText('Naturaleza del acto'), {
       target: { value: 'Hipoteca' },
     })
@@ -725,6 +768,7 @@ describe('vademécum de aportes', () => {
     fireEvent.change(within(dialogo).getByLabelText('Avalúo ($)'), {
       target: { value: '1.250.000' },
     })
+    completarLibro(dialogo)
     fireEvent.click(within(dialogo).getByRole('button', { name: 'Agregar' }))
 
     await waitFor(() => {
@@ -765,10 +809,19 @@ describe('vademécum de aportes', () => {
   })
 
   it('pregunta por las partes en un acto de la misma escritura', async () => {
+    vi.mocked(apiModule.fetchDeclaracion).mockResolvedValue(DDJJ)
     renderFicha()
     fireEvent.click(await screen.findByRole('button', { name: 'Agregar acto' }))
     const dialogo = await screen.findByRole('dialog')
-    fireEvent.click(within(dialogo).getByLabelText(/Otro acto de la misma escritura/))
+    // Solo se pregunta si el número ya está cargado (Horacio, 01/12/2026).
+    completarLibro(dialogo, '102')
+    expect(within(dialogo).queryByLabelText(/misma escritura/)).not.toBeInTheDocument()
+    completarLibro(dialogo, '101')
+    fireEvent.click(
+      within(dialogo).getByLabelText(
+        /La escritura N° 101 ya está cargada: es otro acto de la misma escritura/,
+      ),
+    )
     const grupo = within(dialogo).getByRole('group', {
       name: /Intervienen solo las mismas partes/,
     })
@@ -885,7 +938,7 @@ describe('planilla de la DDJJ', () => {
     ).toBeGreaterThan(0)
   })
 
-  it('agregar desde una pestaña propone ese protocolo y su número', async () => {
+  it('agregar desde una pestaña propone ese protocolo, sin número', async () => {
     vi.mocked(apiModule.fetchDeclaracion).mockResolvedValue({
       ...DDJJ,
       proximos_numeros: { GENERAL: 102, AUXILIAR: 8 },
@@ -896,7 +949,7 @@ describe('planilla de la DDJJ', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Agregar al auxiliar' }))
     const dialogo = await screen.findByRole('dialog')
     expect(within(dialogo).getByLabelText('Protocolo')).toHaveValue('AUXILIAR')
-    expect(within(dialogo).getByLabelText('N° de escritura')).toHaveValue('8')
+    expect(within(dialogo).getByLabelText('N° de escritura')).toHaveValue('')
   })
 })
 
@@ -913,7 +966,8 @@ describe('carga en planilla', () => {
     vi.mocked(apiModule.agregarActo).mockResolvedValue(ACTO)
     renderFicha()
     const numero1 = await screen.findByLabelText('N° de escritura, renglón 1')
-    expect(numero1).toHaveValue('1')
+    expect(numero1).toHaveValue('')
+    completarRenglon(1, '1', '1')
     // Por sinónimo, sin tildes: elige «Venta» del vademécum.
     const acto1 = screen.getByLabelText('Acto, renglón 1')
     await waitFor(() => {
@@ -933,6 +987,7 @@ describe('carga en planilla', () => {
     // Un acto fijo no lleva precio ni avalúo.
     fireEvent.change(screen.getByLabelText('Acto, renglón 2'), { target: { value: 'Cesión' } })
     expect(screen.getByLabelText('Precio, renglón 2')).toBeDisabled()
+    fireEvent.change(screen.getByLabelText('Folio, renglón 2'), { target: { value: '2' } })
 
     fireEvent.click(screen.getByRole('button', { name: 'Guardar 2 actos' }))
     expect(await screen.findByText('Se guardaron 2 actos.')).toBeInTheDocument()
@@ -957,10 +1012,12 @@ describe('carga en planilla', () => {
       expect(acto1).toHaveAttribute('placeholder', 'Buscá en el vademécum')
     })
     fireEvent.change(acto1, { target: { value: 'Cesión' } })
+    completarRenglon(1, '1', '1')
     fireEvent.click(screen.getByRole('button', { name: 'Agregar renglón' }))
     fireEvent.change(await screen.findByLabelText('Acto, renglón 2'), {
       target: { value: 'Cesión' },
     })
+    fireEvent.change(screen.getByLabelText('Folio, renglón 2'), { target: { value: '2' } })
     fireEvent.click(screen.getByRole('button', { name: 'Guardar 2 actos' }))
 
     expect(await screen.findByText('Ocurrió un error inesperado.')).toBeInTheDocument()
@@ -983,6 +1040,7 @@ describe('carga en planilla', () => {
       target: { value: 'Poder general' },
     })
     fireEvent.change(tipo, { target: { value: 'ACTA_O_PODER' } })
+    completarRenglon(1, '1', '1')
     // Sin vademécum, la base imponible va en una sola celda; un fijo no la lleva.
     expect(screen.getByLabelText('Base imponible, renglón 1')).toBeDisabled()
     fireEvent.click(screen.getByRole('button', { name: 'Guardar' }))
@@ -1008,6 +1066,7 @@ describe('carga en planilla', () => {
     fireEvent.change(screen.getByLabelText('Base imponible, renglón 1'), {
       target: { value: '100.000' },
     })
+    completarRenglon(1, '1', '1')
     expect(await screen.findByText('$ 57.289,00')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Guardar' })).toBeEnabled()
 
