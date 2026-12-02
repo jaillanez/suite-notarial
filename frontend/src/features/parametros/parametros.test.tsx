@@ -133,6 +133,23 @@ describe('parámetros', () => {
     })
   })
 
+  it('«Proponer» no se apaga en silencio: marca lo que falta (Horacio, 01/12)', async () => {
+    vi.mocked(apiModule.fetchVigencias).mockResolvedValue([VIGENCIA])
+    vi.mocked(apiModule.proponerVigencia).mockClear()
+    renderConcepto()
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Cambiar valor' }))
+    const proponer = screen.getByRole('button', { name: 'Proponer' })
+    expect(proponer).toBeEnabled()
+    fireEvent.click(proponer)
+
+    expect(
+      await screen.findByText('Indicá la resolución que la respalda (mínimo 3 caracteres).'),
+    ).toBeInTheDocument()
+    expect(screen.getByText('Escribí el motivo (mínimo 5 caracteres).')).toBeInTheDocument()
+    expect(apiModule.proponerVigencia).not.toHaveBeenCalled()
+  })
+
   it('una propuesta pendiente se corrige o se retira', async () => {
     const pendiente: apiModule.Vigencia = {
       ...VIGENCIA,
