@@ -14,6 +14,7 @@ import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent } f
 
 import { Alert } from '../../components/ui/Alert'
 import { Button } from '../../components/ui/Button'
+import { ImporteInput } from '../../components/ui/ImporteInput'
 import { Select } from '../../components/ui/Select'
 import { toProblem, type Problem } from '../../lib/api'
 import { formatMoney } from '../../lib/decimal'
@@ -65,7 +66,7 @@ const CELDA =
 /** Columnas de la grilla desde 640px; bajo ese ancho cada renglón se apila con sus etiquetas.
  * Con vademécum van precio y avalúo; sin él, una sola base imponible y más lugar para el acto. */
 const GRILLA_VADEMECUM =
-  'sm:grid sm:grid-cols-[1.25rem_5rem_4.25rem_3.5rem_9.5rem_minmax(7rem,1fr)_7.5rem_6rem_6rem_5.75rem] sm:items-start sm:gap-x-1.5'
+  'sm:grid sm:grid-cols-[1.25rem_5rem_4.25rem_3.5rem_9.5rem_minmax(5rem,1fr)_7.5rem_7rem_7rem_5.75rem] sm:items-start sm:gap-x-1.5'
 const GRILLA_BASE =
   'sm:grid sm:grid-cols-[1.25rem_5rem_4.25rem_3.5rem_9.5rem_minmax(9rem,1fr)_7.5rem_8rem_5.75rem] sm:items-start sm:gap-x-1.5'
 
@@ -659,15 +660,13 @@ export function CargaPlanilla({
                     <>
                       <div>
                         <Etiqueta htmlFor={id(renglon.clave, 'precio')}>Precio</Etiqueta>
-                        <input
+                        <ImporteInput
                           {...celda('precio')}
                           disabled={ocupado || !conValor}
-                          inputMode="decimal"
-                          autoComplete="off"
                           placeholder={conValor ? '0,00' : '—'}
                           value={conValor ? form.precio : ''}
-                          onChange={(e) => {
-                            cambiarForm(renglon.clave, { precio: e.target.value })
+                          onValue={(valor) => {
+                            cambiarForm(renglon.clave, { precio: valor })
                           }}
                           aria-label={`Precio, renglón ${n}`}
                           className={`${CELDA} border-line-strong text-right`}
@@ -675,15 +674,13 @@ export function CargaPlanilla({
                       </div>
                       <div>
                         <Etiqueta htmlFor={id(renglon.clave, 'avaluo')}>Avalúo</Etiqueta>
-                        <input
+                        <ImporteInput
                           {...celda('avaluo')}
                           disabled={ocupado || !conValor}
-                          inputMode="decimal"
-                          autoComplete="off"
                           placeholder={conValor ? '0,00' : '—'}
                           value={conValor ? form.avaluo : ''}
-                          onChange={(e) => {
-                            cambiarForm(renglon.clave, { avaluo: e.target.value })
+                          onValue={(valor) => {
+                            cambiarForm(renglon.clave, { avaluo: valor })
                           }}
                           aria-label={`Avalúo, renglón ${n}`}
                           className={`${CELDA} border-line-strong text-right`}
@@ -693,15 +690,13 @@ export function CargaPlanilla({
                   ) : (
                     <div className="col-span-2 sm:col-span-1">
                       <Etiqueta htmlFor={id(renglon.clave, 'base')}>Base imponible</Etiqueta>
-                      <input
+                      <ImporteInput
                         {...celda('base')}
                         disabled={ocupado || !conValor}
-                        inputMode="decimal"
-                        autoComplete="off"
                         placeholder={conValor ? '0,00' : '—'}
                         value={conValor ? form.base_imponible : ''}
-                        onChange={(e) => {
-                          cambiarForm(renglon.clave, { base_imponible: e.target.value })
+                        onValue={(valor) => {
+                          cambiarForm(renglon.clave, { base_imponible: valor })
                         }}
                         aria-label={`Base imponible, renglón ${n}`}
                         className={`${CELDA} border-line-strong text-right`}

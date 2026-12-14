@@ -1,4 +1,4 @@
-import { normalizeDecimalInput } from '../../lib/decimal'
+import { formatDecimal, normalizeDecimalInput } from '../../lib/decimal'
 import type {
   Acto,
   ActoInput,
@@ -81,12 +81,12 @@ export function formDeActo(acto: Acto): ActoForm {
     naturaleza: acto.naturaleza,
     base_imponible:
       acto.categoria === 'ESCRITURA_CON_VALOR' && acto.precio === null && acto.avaluo === null
-        ? acto.base_imponible
+        ? formatDecimal(acto.base_imponible)
         : '',
     vademecum_id: acto.vademecum_id ?? '',
     fuera_de_vademecum: acto.fuera_de_vademecum,
-    precio: acto.precio ?? '',
-    avaluo: acto.avaluo ?? '',
+    precio: acto.precio === null ? '' : formatDecimal(acto.precio),
+    avaluo: acto.avaluo === null ? '' : formatDecimal(acto.avaluo),
     acto_multiple: acto.orden_en_escritura > 1,
     mismas_partes: acto.orden_en_escritura > 1 ? acto.mismas_partes : null,
     motivo_exencion: acto.motivo_exencion ?? '',

@@ -1,6 +1,7 @@
 import { useId, type ReactNode } from 'react'
 
 import { Field } from '../../components/ui/Field'
+import { ImporteField } from '../../components/ui/ImporteInput'
 import { Select } from '../../components/ui/Select'
 import type { Problem } from '../../lib/api'
 import { CARGO, todayIso } from '../padron/labels'
@@ -65,16 +66,14 @@ export function ActoCampos({
         a.numero_escritura === numero,
     )
   const preguntaOtroActo = otroActoSiempre || yaCargada || form.acto_multiple
+  const bindImporte = (key: 'base_imponible' | 'precio' | 'avaluo') => ({
+    value: form[key],
+    onValue: (valor: string) => {
+      onChange({ [key]: valor })
+    },
+  })
   const bind = (
-    key:
-      | 'numero_escritura'
-      | 'folio'
-      | 'fecha_acto'
-      | 'naturaleza'
-      | 'base_imponible'
-      | 'precio'
-      | 'avaluo'
-      | 'detalle_exencion',
+    key: 'numero_escritura' | 'folio' | 'fecha_acto' | 'naturaleza' | 'detalle_exencion',
   ) => ({
     value: form[key],
     onChange: (e: { target: { value: string } }) => {
@@ -266,19 +265,17 @@ export function ActoCampos({
       />
       {conValor && conVademecum && (
         <>
-          <Field
+          <ImporteField
             className="[&_input]:tabular-nums"
             label="Precio ($)"
-            inputMode="decimal"
             placeholder="0,00"
-            {...bind('precio')}
+            {...bindImporte('precio')}
           />
-          <Field
+          <ImporteField
             className="[&_input]:tabular-nums"
             label="Avalúo ($)"
-            inputMode="decimal"
             placeholder="0,00"
-            {...bind('avaluo')}
+            {...bindImporte('avaluo')}
           />
           <p className="-mt-2 text-sm text-ink-muted sm:col-span-2">
             El aporte se calcula sobre el mayor de los dos. Cargá al menos uno.
@@ -286,13 +283,12 @@ export function ActoCampos({
         </>
       )}
       {conValor && !conVademecum && (
-        <Field
+        <ImporteField
           className="sm:col-span-2 [&_input]:tabular-nums"
           label="Base imponible ($)"
-          inputMode="decimal"
           placeholder="0,00"
           hint={pistas.base_imponible ?? 'Valor del acto sobre el que se calcula el aporte.'}
-          {...bind('base_imponible')}
+          {...bindImporte('base_imponible')}
         />
       )}
     </div>
