@@ -1,5 +1,16 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Ban, CalendarCheck, CalendarX2, Check, HandCoins, Search, UserPlus, X } from 'lucide-react'
+import {
+  Ban,
+  CalendarCheck,
+  CalendarX2,
+  Check,
+  HandCoins,
+  Pencil,
+  Save,
+  Search,
+  UserPlus,
+  X,
+} from 'lucide-react'
 import { useState } from 'react'
 
 import { StatusIndicator } from '../../components/StatusIndicator'
@@ -18,6 +29,7 @@ import {
   aprobar,
   buscarElegibles,
   designar,
+  editar,
   fetchAjustes,
   fetchDesignaciones,
   fetchRegistrosGestionables,
@@ -122,7 +134,13 @@ export function ACargoPage() {
               </li>
             )}
             {lista.data?.items.map((d) => (
-              <Fila key={d.id} d={d} hoy={hoy} personal={personal} />
+              <Fila
+                key={d.id}
+                d={d}
+                hoy={hoy}
+                personal={personal}
+                requiere={ajustes.data?.a_cargo_requiere_aprobacion ?? false}
+              />
             ))}
           </ul>
           {lista.data && lista.data.total > PAGE_SIZE && (
@@ -159,7 +177,7 @@ function AjustePanel({ requiere, personal }: { requiere: boolean; personal: bool
       <Alert tone="info">
         {requiere
           ? 'La designación que cargues espera la aprobación de la Caja: hasta entonces, el escribano designado no opera el registro.'
-          : 'La designación rige desde que la cargás, entre sus fechas. La Caja queda avisada.'}
+          : 'La designación rige desde que la cargás, entre sus fechas, y la Caja queda avisada. Si el padrón no tiene la fecha de juramento del escribano, espera la aprobación de la Caja.'}
       </Alert>
     )
   }
@@ -212,10 +230,21 @@ function AjustePanel({ requiere, personal }: { requiere: boolean; personal: bool
 
 type Accion = 'rechazar' | 'anular' | 'terminar' | null
 
-function Fila({ d, hoy, personal }: { d: Designacion; hoy: string; personal: boolean }) {
+function Fila({
+  d,
+  hoy,
+  personal,
+  requiere,
+}: {
+  d: Designacion
+  hoy: string
+  personal: boolean
+  requiere: boolean
+}) {
   const actualizar = useActualizar()
   const [accion, setAccion] = useState<Accion>(null)
   const [aporte, setAporte] = useState(false)
+  const [editando, setEditando] = useState(false)
   const aprobacion = useMutation({ mutationFn: () => aprobar(d.id), onSuccess: actualizar })
   const s = situacion(d, hoy)
   return (
@@ -237,6 +266,20 @@ function Fila({ d, hoy, personal }: { d: Designacion; hoy: string; personal: boo
           <span className="text-ink-muted">Aporta: </span>
           {APORTE_A_CARGO[d.aporte].titulo}
         </p>
+        {d.estado === 'PENDIENTE' && (
+          <p className="mt-1 text-sm text-warning-700">
+            {d.falta_juramento
+              ? 'Falta su fecha de juramento en el padrón, así que la tiene que aprobar la Caja.'
+              : 'La tiene que aprobar la Caja.'}{' '}
+            Hasta entonces no figura en la declaración jurada.
+          </p>
+        )}
+        {d.declarada && (
+          <p className="mt-1 text-sm text-ink-muted">
+            No se puede modificar: en esas fechas ya hay actos cargados o una declaración
+            presentada.
+          </p>
+        )}
         {d.motivo_resolucion && (
           <p className="text-sm text-ink-muted">
             {d.estado === 'RECHAZADA' ? 'Rechazo' : 'Motivo'}: {d.motivo_resolucion}
@@ -253,7 +296,11 @@ function Fila({ d, hoy, personal }: { d: Designacion; hoy: string; personal: boo
             <Alert tone="danger">{toProblem(aprobacion.error).detail}</Alert>
           </div>
         )}
-        {(d.puede_aprobar || d.puede_anular || d.puede_terminar || d.puede_fijar_aporte) && (
+        {(d.puede_aprobar ||
+          d.puede_editar ||
+          d.puede_anular ||
+          d.puede_terminar ||
+          d.puede_fijar_aporte) && (
           <div className="mt-3 flex flex-wrap gap-2">
             {d.puede_aprobar && (
               <>
@@ -288,6 +335,16 @@ function Fila({ d, hoy, personal }: { d: Designacion; hoy: string; personal: boo
                 Cambiar aporte
               </Button>
             )}
+            {d.puede_editar && (
+              <Button
+                icon={Pencil}
+                onClick={() => {
+                  setEditando(true)
+                }}
+              >
+                Editar
+              </Button>
+            )}
             {d.puede_terminar && (
               <Button
                 icon={CalendarX2}
@@ -318,6 +375,18 @@ function Fila({ d, hoy, personal }: { d: Designacion; hoy: string; personal: boo
           accion={accion}
           onClose={() => {
             setAccion(null)
+          }}
+        />
+      )}
+      {editando && (
+        <DesignarDialog
+          actual={d}
+          registros={[
+            { id: d.registro_id, numero_registro: d.numero_registro, departamento: d.departamento },
+          ]}
+          requiere={requiere}
+          onClose={() => {
+            setEditando(false)
           }}
         />
       )}
@@ -530,10 +599,13 @@ function maxIso(a: string, b: string): string {
 }
 
 function DesignarDialog({
+  actual,
   registros,
   requiere,
   onClose,
 }: {
+  /** La designación que se corrige; sin ella, se carga una nueva. */
+  actual?: Designacion
   registros: { id: string; numero_registro: number; departamento: string | null }[]
   requiere: boolean
   onClose: () => void
@@ -541,10 +613,12 @@ function DesignarDialog({
   const actualizar = useActualizar()
   const [registroId, setRegistroId] = useState(registros[0]?.id ?? '')
   const [busqueda, setBusqueda] = useState('')
-  const [elegido, setElegido] = useState<{ id: string; nombre: string } | null>(null)
-  const [desde, setDesde] = useState(todayIso())
-  const [hasta, setHasta] = useState('')
-  const [motivo, setMotivo] = useState('')
+  const [elegido, setElegido] = useState<{ id: string; nombre: string } | null>(
+    actual ? { id: actual.escribano_id, nombre: actual.apellido_nombre } : null,
+  )
+  const [desde, setDesde] = useState(actual?.fecha_desde ?? todayIso())
+  const [hasta, setHasta] = useState(actual?.fecha_hasta ?? '')
+  const [motivo, setMotivo] = useState(actual?.motivo ?? '')
   const termino = busqueda.trim()
   const candidatos = useQuery({
     queryKey: ['a-cargo', 'elegibles', termino],
@@ -552,46 +626,63 @@ function DesignarDialog({
     enabled: termino.length >= 2 && elegido === null,
   })
   const alta = useMutation({
-    mutationFn: () =>
-      designar({
-        registro_id: registroId,
+    mutationFn: () => {
+      const datos = {
         escribano_id: elegido?.id ?? '',
         fecha_desde: desde,
         fecha_hasta: hasta,
         motivo: motivo.trim(),
-      }),
+      }
+      return actual ? editar(actual.id, datos) : designar({ registro_id: registroId, ...datos })
+    },
     onSuccess: async () => {
       await actualizar()
       onClose()
     },
   })
   const problem = alta.isError ? toProblem(alta.error) : null
+  const cambiaLoAprobado =
+    actual !== undefined &&
+    (elegido?.id !== actual.escribano_id ||
+      desde !== actual.fecha_desde ||
+      hasta !== actual.fecha_hasta)
+  const sinCambios = actual !== undefined && !cambiaLoAprobado && motivo.trim() === actual.motivo
   const listo =
-    registroId && elegido && desde && hasta && hasta >= desde && motivo.trim().length >= 5
+    !sinCambios &&
+    registroId &&
+    elegido &&
+    desde &&
+    hasta &&
+    hasta >= desde &&
+    motivo.trim().length >= 5
   return (
     <Dialog
       open
       onClose={onClose}
-      title="Designar escribano a cargo"
+      title={actual ? 'Editar la designación' : 'Designar escribano a cargo'}
       description={
-        requiere
-          ? 'Queda pendiente hasta que la apruebe la Caja.'
-          : 'Rige entre las fechas que indiques; la Caja queda avisada.'
+        actual
+          ? requiere
+            ? 'Si cambiás el escribano o las fechas, la Caja la tiene que aprobar de nuevo.'
+            : 'Corregí lo que haga falta. El cambio queda en la auditoría.'
+          : requiere
+            ? 'Queda pendiente hasta que la apruebe la Caja.'
+            : 'Rige entre las fechas que indiques; la Caja queda avisada.'
       }
       footer={
         <>
           <Button onClick={onClose}>Cancelar</Button>
           <Button
             variant="primary"
-            icon={UserPlus}
+            icon={actual ? Save : UserPlus}
             busy={alta.isPending}
-            busyLabel="Designando…"
+            busyLabel={actual ? 'Guardando…' : 'Designando…'}
             disabled={!listo}
             onClick={() => {
               alta.mutate()
             }}
           >
-            Designar
+            {actual ? 'Guardar' : 'Designar'}
           </Button>
         </>
       }

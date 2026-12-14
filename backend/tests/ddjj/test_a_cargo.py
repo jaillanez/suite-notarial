@@ -531,3 +531,79 @@ async def test_designa_con_fecha_anterior_aunque_falte_el_juramento(
     assert del_titular.json()["estado"] == "PENDIENTE"
     aprobada = await staff.post(f"/api/v1/a-cargo/{del_titular.json()['id']}/aprobar")
     assert aprobada.status_code == 200, aprobada.text
+
+
+async def test_el_titular_corrige_una_designacion(
+    notario: AsyncClient,
+    staff: AsyncClient,
+    a_cargo_client: AsyncClient,
+    escenario: Escenario,
+    designado: Designado,
+    db_session: AsyncSession,
+) -> None:
+    creada = (await _designar(notario, _designacion(escenario, designado))).json()
+    otra = await _designar(notario, _designacion(escenario, designado, "2026-11-10", "2026-11-20"))
+    assert otra.status_code == 201, otra.text
+    url = f"/api/v1/a-cargo/{creada['id']}"
+    cambio = _designacion(escenario, designado, "2026-10-10", "2026-11-05") | {
+        "motivo": "Viaje del titular"
+    }
+    assert creada["puede_editar"] is True
+
+    # Solo el titular del registro; y con los mismos controles que una nueva.
+    assert (await a_cargo_client.put(url, json=cambio)).status_code == 403
+    assert (await staff.put(url, json=cambio)).status_code == 403
+    superpuesta = await notario.put(url, json=cambio | {"fecha_hasta": "2026-11-10"})
+    assert superpuesta.status_code == 409
+    propio = await notario.put(url, json=cambio | {"escribano_id": str(escenario.titular.id)})
+    assert propio.status_code == 422
+
+    # Se superpone consigo misma, y eso no es un choque.
+    editada = await notario.put(url, json=cambio)
+    assert editada.status_code == 200, editada.text
+    body = editada.json()
+    assert (body["fecha_desde"], body["fecha_hasta"]) == ("2026-10-10", "2026-11-05")
+    assert body["motivo"] == "Viaje del titular"
+    assert body["estado"] == "APROBADA"
+    evento = await db_session.scalar(
+        select(AuditSecurityLog).where(AuditSecurityLog.event_type == "PADRON_A_CARGO_EDITADO")
+    )
+    assert evento is not None and evento.old_value is not None and evento.new_value is not None
+    assert evento.old_value["fecha_desde"] == "2026-10-01"
+    assert evento.new_value["fecha_desde"] == "2026-10-10"
+
+    # Con actos declarados ya no se corrige.
+    ddjj = await _borrador(notario, escenario, "2026-10")
+    acto = escritura(designado.escribano, 40, "1000", fecha_acto="2026-10-15")
+    assert (await _agregar(notario, ddjj["id"], acto)).status_code == 201
+    vista = (await notario.get(url)).json()
+    assert (vista["puede_editar"], vista["declarada"]) == (False, True)
+    assert (await notario.put(url, json=cambio)).status_code == 409
+
+
+async def test_corregir_lo_aprobado_vuelve_a_esperar_a_la_caja(
+    notario: AsyncClient, staff: AsyncClient, escenario: Escenario, designado: Designado
+) -> None:
+    await staff.put("/api/v1/a-cargo/ajustes", json={"a_cargo_requiere_aprobacion": True})
+    datos = _designacion(escenario, designado)
+    creada = (await _designar(notario, datos)).json()
+    url = f"/api/v1/a-cargo/{creada['id']}"
+    assert (await staff.post(f"{url}/aprobar")).status_code == 200
+
+    solo_motivo = await notario.put(url, json=datos | {"motivo": "Licencia médica"})
+    assert solo_motivo.json()["estado"] == "APROBADA"
+    fechas = await notario.put(url, json=datos | {"fecha_hasta": "2026-11-15"})
+    assert fechas.status_code == 200, fechas.text
+    assert fechas.json()["estado"] == "PENDIENTE"
+    # Anulada, se carga una nueva.
+    await notario.post(f"{url}/anular", json={"motivo": "Ya no hace falta"})
+    assert (await notario.put(url, json=datos)).status_code == 409
+
+
+async def test_la_pendiente_dice_que_falta_el_juramento(
+    notario: AsyncClient, escenario: Escenario, designado: Designado, db_session: AsyncSession
+) -> None:
+    designado.escribano.fecha_matriculacion = None
+    await db_session.commit()
+    creada = (await _designar(notario, _designacion(escenario, designado))).json()
+    assert (creada["estado"], creada["falta_juramento"]) == ("PENDIENTE", True)

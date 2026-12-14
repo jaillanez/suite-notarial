@@ -457,6 +457,21 @@ class DesignacionIn(BaseModel):
         return self
 
 
+class DesignacionEdicion(BaseModel):
+    """Corrección de una designación mal cargada (el registro no cambia)."""
+
+    escribano_id: uuid.UUID
+    fecha_desde: date
+    fecha_hasta: date
+    motivo: Motivo
+
+    @model_validator(mode="after")
+    def _fechas(self) -> "DesignacionEdicion":
+        if self.fecha_hasta < self.fecha_desde:
+            raise ValueError("La fecha hasta no puede ser anterior a la fecha desde.")
+        return self
+
+
 class DesignacionAporteIn(BaseModel):
     """Qué paga el escribano a cargo por los actos del registro (lo fija la Caja)."""
 
@@ -504,6 +519,11 @@ class DesignacionOut(BaseModel):
     puede_anular: bool
     puede_terminar: bool
     puede_fijar_aporte: bool
+    puede_editar: bool
+    # Para quien la gestiona: las fechas ya están declaradas, por eso no se toca.
+    declarada: bool
+    # Pendiente porque el padrón no tiene la fecha de juramento del designado.
+    falta_juramento: bool
 
 
 class AjustesPadronIn(BaseModel):

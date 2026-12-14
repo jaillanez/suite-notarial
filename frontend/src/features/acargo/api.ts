@@ -29,6 +29,11 @@ export interface Designacion {
   puede_anular: boolean
   puede_terminar: boolean
   puede_fijar_aporte: boolean
+  puede_editar: boolean
+  /** Las fechas ya están declaradas: por eso no se corrige, anula ni termina antes. */
+  declarada: boolean
+  /** Pendiente porque el padrón no tiene la fecha de juramento del designado. */
+  falta_juramento: boolean
 }
 
 export interface DesignacionInput {
@@ -100,6 +105,15 @@ export async function buscarElegibles(q: string): Promise<Elegible[]> {
 
 export async function designar(body: DesignacionInput): Promise<Designacion> {
   const { data } = await api.post<Designacion>(BASE, body)
+  return data
+}
+
+/** Corrige el escribano, las fechas o el motivo; el registro no cambia. */
+export async function editar(
+  id: string,
+  body: Omit<DesignacionInput, 'registro_id'>,
+): Promise<Designacion> {
+  const { data } = await api.put<Designacion>(`${BASE}/${id}`, body)
   return data
 }
 
