@@ -22,7 +22,7 @@ valor). Con partes distintas, o sin criterio vigente, aporta cada acto.
 """
 
 import uuid
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
@@ -84,6 +84,18 @@ class Liquidacion:
     total_a_pagar: Decimal
     # Interés por tasa vigente en cada tramo de días de atraso.
     tramos_mora: tuple[motor.TramoMora, ...] = ()
+    # Rectificativa: lo que el escribano ya pagó, en término, por las DDJJ que reemplaza.
+    pagado_a_cuenta: Decimal = CERO
+
+    @property
+    def a_favor(self) -> Decimal:
+        """Lo que se pagó de más en las DDJJ que la rectificativa reemplaza."""
+        return max(CERO, self.pagado_a_cuenta - self.total_en_termino)
+
+    @property
+    def cubierta(self) -> bool:
+        """Lo ya pagado alcanza: no queda nada que cobrar en una boleta nueva."""
+        return self.pagado_a_cuenta > CERO and self.pagado_a_cuenta >= self.total_en_termino
 
 
 def aporte_de_acto(acto: ActoALiquidar, vigencia: VigenciaSnapshot | None) -> AporteActo:
@@ -188,6 +200,7 @@ def totalizar(
     vencimiento: date,
     fecha_pago: date,
     mora: Sequence[VigenciaSnapshot],
+    pagado_a_cuenta: Decimal = CERO,
 ) -> Liquidacion:
     """Mínimo, excedente e interés sobre importes ya calculados.
 
@@ -196,15 +209,19 @@ def totalizar(
 
     Se usa también para reemitir una boleta con otra fecha de pago a partir de los importes
     congelados de la original: solo cambia la mora.
+
+    `pagado_a_cuenta` (rectificativas) es lo ya pagado en término por las DDJJ que se reemplazan:
+    se cobra la diferencia, con interés desde el vencimiento original solo sobre ella (Caja).
     """
     excedente = max(CERO, total_protocolos - aporte_minimo)
     total_en_termino = aporte_minimo + excedente + aporte_medico
+    a_cobrar = max(CERO, total_en_termino - pagado_a_cuenta)
     calculo = motor.Mora(0, CERO, ())
-    if fecha_pago > vencimiento:
+    if fecha_pago > vencimiento and (a_cobrar > CERO or pagado_a_cuenta == CERO):
         if not mora:
             raise LiquidacionError("Falta la tasa de mora para pagar fuera de término.")
         try:
-            calculo = motor.mora_por_tramos(total_en_termino, vencimiento, fecha_pago, mora)
+            calculo = motor.mora_por_tramos(a_cobrar, vencimiento, fecha_pago, mora)
         except motor.MotorError as exc:
             raise LiquidacionError(str(exc)) from exc
     return Liquidacion(
@@ -217,8 +234,9 @@ def totalizar(
         total_en_termino=total_en_termino,
         dias_mora=calculo.dias,
         interes_mora=calculo.interes,
-        total_a_pagar=total_en_termino + calculo.interes,
+        total_a_pagar=a_cobrar + calculo.interes,
         tramos_mora=calculo.tramos,
+        pagado_a_cuenta=pagado_a_cuenta,
     )
 
 
@@ -261,13 +279,16 @@ def liquidar_por_escribano(
     fecha_pago: date,
     mora: Sequence[VigenciaSnapshot],
     pluralidad: VigenciaSnapshot | None = None,
+    pagado: Mapping[uuid.UUID, Decimal] | None = None,
 ) -> tuple[tuple[AporteActo, ...], tuple[LiquidacionEscribano, ...]]:
     """Aporte de cada acto (en el orden recibido) y una liquidación por escribano con boleta.
 
     Cada acto suma al escribano que lo autorizó, o al titular si ese escribano está a cargo con
     sus actos en la boleta del titular. Quien está a cargo solo por sus actos y no tiene nada que
-    aportar no recibe boleta.
+    aportar no recibe boleta. `pagado` es lo que cada uno ya pagó por las DDJJ que reemplaza una
+    rectificativa: se descuenta de la suya.
     """
+    pagado = pagado or {}
     por_id = {o.escribano_id: o for o in obligados}
     if len(por_id) != len(obligados):
         raise LiquidacionError("Un escribano figura dos veces en el equipo del registro.")
@@ -299,7 +320,8 @@ def liquidar_por_escribano(
         suyos = tuple(propios.get(o.escribano_id, ()))
         protocolos = to_money(sum((a.aporte for a in suyos), CERO))
         # Sin nada que cobrar (sin actos, o solo exentos o sin efecto) no hay boleta.
-        if o.modalidad is ModalidadBoleta.SOLO_ACTOS and protocolos == CERO:
+        ya_pagado = pagado.get(o.escribano_id, CERO)
+        if o.modalidad is ModalidadBoleta.SOLO_ACTOS and protocolos == CERO and ya_pagado == CERO:
             continue
         con_medico = o.modalidad is ModalidadBoleta.COMPLETA
         liquidacion = totalizar(
@@ -313,6 +335,7 @@ def liquidar_por_escribano(
             vencimiento=vencimiento,
             fecha_pago=fecha_pago,
             mora=mora,
+            pagado_a_cuenta=ya_pagado,
         )
         boletas.append(LiquidacionEscribano(o, o.modalidad, liquidacion))
     return aportes, tuple(boletas)

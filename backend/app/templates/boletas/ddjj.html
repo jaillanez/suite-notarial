@@ -187,6 +187,7 @@
         <th class="der">Aporte mínimo</th>
         <th class="der">Excedente</th>
         <th class="der">Aporte médico</th>
+        {% if d.liquidacion|selectattr("pagado_a_cuenta")|list %}<th class="der">Ya pagado</th>{% endif %}
         <th class="der">Intereses</th>
         <th class="der">Total</th>
         {% if not d.fecha_pago %}<th>Boleta</th>{% endif %}
@@ -201,6 +202,7 @@
         <td class="der num">{{ li.aporte_minimo|pesos }}</td>
         <td class="der num">{{ li.excedente|pesos }}</td>
         <td class="der num">{{ li.aporte_medico|pesos }}</td>
+        {% if d.liquidacion|selectattr("pagado_a_cuenta")|list %}<td class="der num">− {{ li.pagado_a_cuenta|pesos }}</td>{% endif %}
         <td class="der num">{{ li.interes_mora|pesos }}{% if li.dias_mora %} ({{ li.dias_mora }} d){% endif %}</td>
         <td class="der num"><strong>{{ li.total_a_pagar|pesos }}</strong></td>
         {% if not d.fecha_pago %}

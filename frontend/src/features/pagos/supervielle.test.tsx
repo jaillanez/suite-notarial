@@ -44,6 +44,7 @@ const BOLETA: ddjjApi.Boleta = {
   aporte_medico: '200000.00',
   cantidad_aportes_medicos: 2,
   total_en_termino: '1184699.06',
+  pagado_a_cuenta: '0.00',
   interes_mora: '0.00',
   tramos_mora: [],
   total_a_pagar: '1184699.06',
