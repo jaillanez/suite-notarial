@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest'
 
 import {
+  agruparMiles,
   compararDecimal,
+  completarImporte,
   formatDecimal,
   formatMoney,
   formatPercent,
@@ -50,5 +52,36 @@ describe('normalizeDecimalInput', () => {
     expect(normalizeDecimalInput('0.50')).toBe('0.50')
     expect(normalizeTasaInput('12.125')).toBe('12.125')
     expect(normalizeTasaInput('1,5')).toBe('1.5')
+  })
+})
+
+describe('agruparMiles', () => {
+  /** Lo que muestra el campo al tipear de corrido, tecla por tecla. */
+  const tipear = (teclas: string): string =>
+    Array.from(teclas).reduce((valor, tecla) => agruparMiles(valor + tecla, valor), '')
+
+  it('pone los puntos de miles mientras se escribe', () => {
+    expect(tipear('1000000')).toBe('1.000.000')
+    expect(tipear('10000000')).toBe('10.000.000')
+    expect(tipear('1234567,50')).toBe('1.234.567,50')
+  })
+
+  it('acepta los puntos tipeados a mano, de miles o como decimal', () => {
+    expect(tipear('1.500.000')).toBe('1.500.000')
+    expect(completarImporte(tipear('1500.50'))).toBe('1.500,50')
+    expect(completarImporte(tipear('1500.'))).toBe('1.500')
+    expect(normalizeDecimalInput(completarImporte(tipear('1500.50')))).toBe('1500.50')
+  })
+
+  it('al borrar reagrupa en vez de tomar el punto como decimal', () => {
+    expect(agruparMiles('15.00', '15.000', true)).toBe('1.500')
+    expect(agruparMiles('1.50', '1.500', true)).toBe('150')
+    expect(agruparMiles('15.5', '15.50', true)).toBe('15.5')
+    expect(agruparMiles('', '1', true)).toBe('')
+  })
+
+  it('no toca lo que no es un importe', () => {
+    expect(agruparMiles('12a')).toBe('12a')
+    expect(completarImporte('12a.50')).toBe('12a.50')
   })
 })

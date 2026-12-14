@@ -57,6 +57,7 @@ const IMPORTES = {
   cantidad_aportes_medicos: 1,
   total_en_termino: '1081699.06',
   dias_mora: 0,
+  pagado_a_cuenta: '0.00',
   interes_mora: '0.00',
   tramos_mora: [],
   total_a_pagar: '1081699.06',

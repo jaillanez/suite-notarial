@@ -203,6 +203,7 @@ def _boletas(f: Filtros) -> Consulta:
         Boleta.aporte_minimo.label("aporte_minimo"),
         Boleta.excedente.label("excedente"),
         Boleta.aporte_medico.label("aporte_medico"),
+        Boleta.pagado_a_cuenta.label("pagado_a_cuenta"),
         Boleta.interes_mora.label("interes_mora"),
         Boleta.total_a_pagar.label("total_a_pagar"),
     ).join(RegistroNotarial, RegistroNotarial.id == Boleta.registro_id)
@@ -278,6 +279,7 @@ BOLETAS = Reporte(
         Columna("aporte_minimo", "Mínimo", Tipo.MONEDA, total=True, visible=False),
         Columna("excedente", "Excedente", Tipo.MONEDA, total=True, visible=False),
         Columna("aporte_medico", "Aporte médico", Tipo.MONEDA, total=True, visible=False),
+        Columna("pagado_a_cuenta", "Ya pagado (rectif.)", Tipo.MONEDA, total=True, visible=False),
         Columna("interes_mora", "Interés", Tipo.MONEDA, total=True, visible=False),
         Columna("total_a_pagar", "Total", Tipo.MONEDA, total=True),
     ),
@@ -364,10 +366,13 @@ def _aportes() -> Any:
         Boleta.escribano_id.label("escribano_id"),
         Boleta.estado.label("estado"),
         Boleta.fecha_vencimiento.label("fecha_vencimiento"),
-        Boleta.total_en_termino.label("declarado"),
+        # De una rectificativa suma solo la diferencia: lo demás está en la boleta ya pagada.
+        (Boleta.total_en_termino - Boleta.pagado_a_cuenta).label("declarado"),
         case((PAGADA, Boleta.total_a_pagar), else_=0).label("pagado"),
         case((PAGADA, Boleta.interes_mora), else_=0).label("intereses"),
-        case((PENDIENTE, Boleta.total_en_termino), else_=0).label("impago"),
+        case((PENDIENTE, Boleta.total_en_termino - Boleta.pagado_a_cuenta), else_=0).label(
+            "impago"
+        ),
         _con_atraso().label("con_atraso"),
         _vencida_impaga().label("vencida_impaga"),
     ).where(Boleta.estado != EstadoBoleta.ANULADA.value)
@@ -525,16 +530,16 @@ PAGO_DDJJ = {
 }
 
 
-def _pago_ddjj(ddjj_id: Any) -> ColumnElement[str]:
-    """Pago de las boletas vigentes de la DDJJ: cada escribano paga la suya."""
+def _pago_ddjj(registro_id: Any, periodo: Any) -> ColumnElement[str]:
+    """Pago de las boletas vigentes del registro en el período: cada escribano paga la suya. Con
+    una rectificativa cuentan también las que se pagaron por la original."""
+    del_periodo = (Boleta.registro_id == registro_id, Boleta.periodo == periodo)
     vigentes = (
         select(func.count(Boleta.id))
-        .where(Boleta.ddjj_id == ddjj_id, Boleta.estado != EstadoBoleta.ANULADA.value)
+        .where(*del_periodo, Boleta.estado != EstadoBoleta.ANULADA.value)
         .scalar_subquery()
     )
-    pagadas = (
-        select(func.count(Boleta.id)).where(Boleta.ddjj_id == ddjj_id, PAGADA).scalar_subquery()
-    )
+    pagadas = select(func.count(Boleta.id)).where(*del_periodo, PAGADA).scalar_subquery()
     return case(
         (vigentes == 0, "SIN_BOLETA"),
         (pagadas == vigentes, "PAGADA"),
@@ -544,7 +549,7 @@ def _pago_ddjj(ddjj_id: Any) -> ColumnElement[str]:
 
 
 def _actos(f: Filtros) -> Consulta:
-    pago = _pago_ddjj(DeclaracionJurada.id)
+    pago = _pago_ddjj(DeclaracionJurada.registro_id, DeclaracionJurada.periodo)
     stmt = (
         select(
             DeclaracionJurada.periodo.label("periodo"),
@@ -707,8 +712,9 @@ def _sin_ddjj_o_pago(f: Filtros) -> Consulta:
         else_="SIN_DDJJ",
     )
     pago = case(
-        (boleta_en(EstadoBoleta.PAGADA), "PAGADA"),
+        # Primero la pendiente: puede ser la diferencia de una rectificativa con la original paga.
         (boleta_en(EstadoBoleta.PENDIENTE), "PENDIENTE"),
+        (boleta_en(EstadoBoleta.PAGADA), "PAGADA"),
         (historica_en(EstadoBoletaHistorica.PAGADA), "PAGADA"),
         (historica_en(EstadoBoletaHistorica.IMPAGA), "PENDIENTE"),
         else_="SIN_BOLETA",
@@ -974,6 +980,7 @@ def _recaudacion(f: Filtros) -> Consulta:
         func.sum(Boleta.aporte_minimo).label("aporte_minimo"),
         func.sum(Boleta.excedente).label("excedente"),
         func.sum(Boleta.aporte_medico).label("aporte_medico"),
+        func.sum(Boleta.pagado_a_cuenta).label("pagado_a_cuenta"),
         func.sum(Boleta.interes_mora).label("interes_mora"),
         func.sum(Boleta.total_a_pagar).label("total_cobrado"),
     ).where(Boleta.estado == EstadoBoleta.PAGADA.value)
@@ -994,6 +1001,8 @@ RECAUDACION = Reporte(
         Columna("aporte_minimo", "Mínimo", Tipo.MONEDA, total=True),
         Columna("excedente", "Excedente", Tipo.MONEDA, total=True),
         Columna("aporte_medico", "Aporte médico", Tipo.MONEDA, total=True),
+        # Rectificativas: aportes ya contados en la boleta original (se restan del total).
+        Columna("pagado_a_cuenta", "Ya pagado (rectif.)", Tipo.MONEDA, total=True),
         Columna("interes_mora", "Interés", Tipo.MONEDA, total=True, visible=False),
         Columna("total_cobrado", "Total cobrado", Tipo.MONEDA, total=True),
     ),

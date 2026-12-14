@@ -335,7 +335,14 @@ class Boleta(UUIDMixin, Base):
             "dias_mora = 0 OR fecha_pago > fecha_vencimiento", name="mora_solo_fuera_de_termino"
         ),
         CheckConstraint("interes_mora = 0 OR dias_mora > 0", name="interes_con_mora"),
-        CheckConstraint("total_a_pagar = total_en_termino + interes_mora", name="total_cuadra"),
+        CheckConstraint(
+            "total_a_pagar = total_en_termino - pagado_a_cuenta + interes_mora",
+            name="total_cuadra",
+        ),
+        CheckConstraint(
+            "pagado_a_cuenta >= 0 AND pagado_a_cuenta <= total_en_termino",
+            name="pagado_a_cuenta",
+        ),
         CheckConstraint(
             "total_en_termino = aporte_minimo + excedente + aporte_medico", name="termino_cuadra"
         ),
@@ -414,6 +421,8 @@ class Boleta(UUIDMixin, Base):
     aporte_medico: Mapped[Decimal] = mapped_column(MONEY, nullable=False)
     cantidad_aportes_medicos: Mapped[int] = mapped_column(Integer, nullable=False)
     total_en_termino: Mapped[Decimal] = mapped_column(MONEY, nullable=False)
+    # Rectificativa: lo ya pagado (en término) por las DDJJ que reemplaza; se cobra la diferencia.
+    pagado_a_cuenta: Mapped[Decimal] = mapped_column(MONEY, nullable=False, server_default="0")
     interes_mora: Mapped[Decimal] = mapped_column(MONEY, nullable=False)
     total_a_pagar: Mapped[Decimal] = mapped_column(MONEY, nullable=False)
 

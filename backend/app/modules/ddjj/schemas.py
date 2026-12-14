@@ -220,6 +220,8 @@ class LiquidacionBoletaOut(BaseModel):
     cantidad_aportes_medicos: int
     total_en_termino: Money
     dias_mora: int
+    # Rectificativa: lo ya pagado por las DDJJ que reemplaza (se descuenta).
+    pagado_a_cuenta: Money
     interes_mora: Money
     tramos_mora: list[TramoMoraOut]
     total_a_pagar: Money
@@ -283,6 +285,8 @@ class BoletaOut(BaseModel):
     aporte_medico: Money
     cantidad_aportes_medicos: int
     total_en_termino: Money
+    # Rectificativa: lo ya pagado por las DDJJ que reemplaza (se descuenta).
+    pagado_a_cuenta: Money
     interes_mora: Money
     tramos_mora: list[TramoMoraOut]
     total_a_pagar: Money
@@ -474,6 +478,8 @@ class LiquidacionPlanillaOut(BaseModel):
     excedente: Money
     aporte_medico: Money
     dias_mora: int
+    # Rectificativa: lo ya pagado por las DDJJ que reemplaza (se descuenta).
+    pagado_a_cuenta: Money
     interes_mora: Money
     total_a_pagar: Money
     estado: EstadoBoleta | None

@@ -25,7 +25,7 @@ import { Panel } from '../../components/ui/Panel'
 import { TextArea } from '../../components/ui/TextArea'
 import { toProblem } from '../../lib/api'
 import { formatLocalDateTime } from '../../lib/datetime'
-import { formatMoney, formatPercent } from '../../lib/decimal'
+import { compararDecimal, formatMoney, formatPercent } from '../../lib/decimal'
 import { useSession } from '../auth/session'
 import { formatDate, todayIso } from '../padron/labels'
 import { AdjuntarComprobanteDialog } from '../pagos/AdjuntarComprobanteDialog'
@@ -198,6 +198,7 @@ type Importes = Pick<
   | 'cantidad_aportes_medicos'
   | 'total_en_termino'
   | 'dias_mora'
+  | 'pagado_a_cuenta'
   | 'interes_mora'
   | 'tramos_mora'
   | 'total_a_pagar'
@@ -229,6 +230,13 @@ function Desglose({ liq, modalidad = 'COMPLETA' }: { liq: Importes; modalidad?: 
         />
       )}
       <Row label="Total en término" value={formatMoney(liq.total_en_termino)} strong />
+      {compararDecimal(liq.pagado_a_cuenta, '0') > 0 && (
+        <Row
+          label="Ya pagado"
+          hint="(por la declaración anterior, sin intereses)"
+          value={formatMoney(`-${liq.pagado_a_cuenta}`)}
+        />
+      )}
       <Row
         label="Interés por pago fuera de término"
         hint={`(${String(liq.dias_mora)} ${liq.dias_mora === 1 ? 'día' : 'días'})`}
@@ -1183,7 +1191,7 @@ function PresentarDialog({
       title={`Presentar la DDJJ ${formatPeriodo(ddjj.periodo)}`}
       description={
         ddjj.rectifica_a_id
-          ? 'Los aportes de cada acto quedan fijos y se emite una boleta por escribano. La declaración anterior del período queda reemplazada y su boleta pendiente se anula.'
+          ? 'Los aportes de cada acto quedan fijos y se emite una boleta por escribano. La declaración anterior del período queda reemplazada y su boleta pendiente se anula; lo ya pagado se descuenta.'
           : 'Los aportes de cada acto quedan fijos y se emite una boleta por escribano. Para corregir algo después, hay que rectificar la declaración.'
       }
       footer={
@@ -1366,8 +1374,8 @@ function RectificarDialog({
         <Alert tone="danger">{toProblem(save.error).detail}</Alert>
       ) : (
         <p className="text-sm text-ink-muted">
-          Al presentar la rectificativa, esta declaración queda reemplazada, su boleta pendiente se
-          anula y se emite la nueva.
+          Al presentar la rectificativa, esta declaración queda reemplazada y su boleta pendiente se
+          anula. Si ya se pagó, la boleta nueva cobra solo la diferencia.
         </p>
       )}
     </Dialog>
@@ -1462,10 +1470,17 @@ export function DeclaracionPage() {
               pagar.
             </Alert>
           )}
+          {ddjj.estado === 'PRESENTADA' && ddjj.rectifica_a_id && ddjj.boletas.length === 0 && (
+            <Alert tone="info" title="Sin diferencia para pagar">
+              Lo que se pagó por la declaración anterior cubre esta rectificativa: no se emitió una
+              boleta nueva.
+            </Alert>
+          )}
           {ddjj.estado === 'RECTIFICADA' && (
             <Alert tone="info" title="Declaración reemplazada por una rectificativa">
               Fue presentada y después corregida por una rectificativa del mismo período, que es la
-              que vale. Se conserva como antecedente; sus boletas quedaron anuladas.
+              que vale. Se conserva como antecedente: sus boletas pendientes quedaron anuladas y lo
+              que se pagó se descuenta en la rectificativa.
             </Alert>
           )}
           {ddjj.rectifica_a_id && (

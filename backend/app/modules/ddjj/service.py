@@ -36,7 +36,7 @@ from sqlalchemy.orm import InstrumentedAttribute
 
 from app.common.audit import AuditEvent, RequestContext, Severity, record_audit
 from app.common.dates import today_local
-from app.common.money import to_money
+from app.common.money import format_pesos, to_money
 from app.common.pagination import PageParams
 from app.core.errors import ProblemError
 from app.modules.ddjj import planilla as planilla_mod
@@ -1121,6 +1121,8 @@ class Preliquidacion:
     mora: list[VigenciaSnapshot]
     usa_valores_de_ejemplo: bool
     pluralidad: VigenciaSnapshot | None = None
+    # Rectificativa que da menos que lo pagado: por qué no se puede presentar todavía.
+    a_favor: list[str] = dc_field(default_factory=list)
 
     @property
     def total_protocolos(self) -> Decimal:
@@ -1148,10 +1150,51 @@ async def _tasas_de_mora(
     return await parametros.vigencias_entre(session, CONCEPTO_MORA, vencimiento, fecha_pago)
 
 
+PAGO_SIN_DESTINO = (
+    "La declaración original tiene un pago que no corresponde a ninguna de las boletas de la "
+    "rectificativa: consultá con la Caja antes de presentar."
+)
+
+
+async def _pagado_en_anteriores(
+    session: AsyncSession, ddjj: DeclaracionJurada, *, lock: bool
+) -> dict[uuid.UUID | None, Decimal]:
+    """Lo que cada escribano ya pagó, en término, por las DDJJ que esta rectificativa reemplaza.
+
+    Solo boletas PAGADAS: un comprobante en revisión todavía no es un pago (regla PAGO). No
+    cuenta el interés que se pagó: era por pagar tarde lo anterior. De una rectificativa previa
+    se toma solo su diferencia, porque lo demás ya está en la original. Clave None: boleta del
+    registro, anterior a las boletas por notario."""
+    pagado: dict[uuid.UUID | None, Decimal] = {}
+    anterior_id = ddjj.rectifica_a_id
+    while anterior_id is not None:
+        stmt = select(
+            Boleta.escribano_id, Boleta.estado, Boleta.total_en_termino, Boleta.pagado_a_cuenta
+        ).where(Boleta.ddjj_id == anterior_id)
+        if lock:
+            # Nadie confirma un pago de la original mientras se calcula la diferencia.
+            stmt = stmt.order_by(Boleta.numero).with_for_update()
+        for escribano_id, estado, en_termino, a_cuenta in (await session.execute(stmt)).all():
+            if estado == EstadoBoleta.PAGADA.value:
+                previo = pagado.get(escribano_id, Decimal("0.00"))
+                pagado[escribano_id] = to_money(previo + en_termino - a_cuenta)
+        anterior_id = await session.scalar(
+            select(DeclaracionJurada.rectifica_a_id).where(DeclaracionJurada.id == anterior_id)
+        )
+    return pagado
+
+
 async def preliquidar(
-    session: AsyncSession, ddjj: DeclaracionJurada, actos: list[Acto], fecha_pago: date
+    session: AsyncSession,
+    ddjj: DeclaracionJurada,
+    actos: list[Acto],
+    fecha_pago: date,
+    *,
+    lock: bool = False,
 ) -> Preliquidacion:
-    """Liquidación de un borrador con los parámetros vigentes al primer día del período."""
+    """Liquidación de un borrador con los parámetros vigentes al primer día del período. En una
+    rectificativa, cada escribano paga la diferencia con lo que ya pagó (`lock`: al presentar)."""
+    pagado = await _pagado_en_anteriores(session, ddjj, lock=lock)
     inicio, _ = rango_periodo(ddjj.periodo)
     vencimiento = await _vencimiento_requerido(session, ddjj.periodo)
     por_concepto: dict[str, VigenciaSnapshot] = {}
@@ -1192,16 +1235,28 @@ async def preliquidar(
             fecha_pago=fecha_pago,
             mora=mora,
             pluralidad=pluralidad,
+            pagado={e: v for e, v in pagado.items() if e is not None},
         )
     except LiquidacionError as exc:
         raise _invalid(str(exc)) from exc
     usadas = {v.vigencia_id for v in por_concepto.values()} | {minimo.vigencia_id}
     usadas |= {medico.vigencia_id} | {v.vigencia_id for v in mora}
+    escribanos = {c.escribano_id: c.escribano for c in cargos}
+    a_favor = [
+        f"{nombre_escribano(escribanos[b.obligado.escribano_id])} pagó "
+        f"{format_pesos(b.liquidacion.a_favor)} de más en la declaración original. El saldo a "
+        "favor todavía no se puede registrar en la Suite: consultá con la Caja antes de presentar."
+        for b in boletas
+        if b.liquidacion.a_favor > 0
+    ]
+    if set(pagado) - {b.obligado.escribano_id for b in boletas}:
+        a_favor.append(PAGO_SIN_DESTINO)
     return Preliquidacion(
         aportes=aportes,
         boletas=boletas,
-        escribanos={c.escribano_id: c.escribano for c in cargos},
-        avisos=avisos_de_minimo(cargos, equipo, ddjj.periodo),
+        escribanos=escribanos,
+        avisos=[*a_favor, *avisos_de_minimo(cargos, equipo, ddjj.periodo)],
+        a_favor=a_favor,
         vencimiento=vencimiento,
         fecha_pago=fecha_pago,
         minimo=minimo,
@@ -1274,6 +1329,9 @@ def checksum_boleta(boleta: Boleta, registro_numero: int) -> str:
         datos["escribano"] = str(boleta.escribano_id)
         datos["cargo"] = boleta.cargo
         datos["modalidad"] = boleta.modalidad
+    # Solo en rectificativas con pagos previos: la huella de las demás no cambia.
+    if boleta.pagado_a_cuenta:
+        datos["pagado_a_cuenta"] = f"{boleta.pagado_a_cuenta:.2f}"
     # Las boletas anteriores al detalle por tramos no lo tienen: su huella no cambia.
     if boleta.tramos_mora:
         datos["tramos_mora"] = [
@@ -1335,6 +1393,7 @@ async def _crear_boleta(
         aporte_medico=liquidacion.aporte_medico,
         cantidad_aportes_medicos=liquidacion.cantidad_aportes_medicos,
         total_en_termino=liquidacion.total_en_termino,
+        pagado_a_cuenta=liquidacion.pagado_a_cuenta,
         interes_mora=liquidacion.interes_mora,
         total_a_pagar=liquidacion.total_a_pagar,
         vigencia_minimo_id=vigencia_minimo_id,
@@ -1435,7 +1494,11 @@ async def presentar(
     await _validar_fecha_pago(session, data.fecha_pago)
     actos = await list_actos(session, ddjj.id)
     await _exigir_numeracion_sin_repetidos(session, principal, ddjj, actos)
-    pre = await preliquidar(session, ddjj, actos, data.fecha_pago)
+    pre = await preliquidar(session, ddjj, actos, data.fecha_pago, lock=True)
+    if pre.a_favor:
+        raise _conflict(" ".join(pre.a_favor))
+    # Sin diferencia que cobrar no hay boleta nueva: vale la que ya se pagó.
+    a_emitir = [b for b in pre.boletas if not b.liquidacion.cubierta]
     for acto, aporte in zip(actos, pre.aportes, strict=True):
         acto.aporte = aporte.aporte
         acto.vigencia_id = aporte.vigencia.vigencia_id if aporte.vigencia else None
@@ -1462,7 +1525,7 @@ async def presentar(
             "estado": EstadoDDJJ.PRESENTADA.value,
             "cantidad_actos": len(actos),
             "total_protocolos": f"{pre.total_protocolos:.2f}",
-            "boletas": len(pre.boletas),
+            "boletas": len(a_emitir),
         },
         details={"ddjj_id": str(ddjj.id), "periodo": ddjj.periodo},
     )
@@ -1481,7 +1544,7 @@ async def presentar(
             cargo=b.obligado.cargo,
             modalidad=b.modalidad.value,
         )
-        for b in pre.boletas
+        for b in a_emitir
     ]
     await session.commit()
     return boletas
@@ -1559,6 +1622,7 @@ async def emitir_boleta(
             vencimiento=base.fecha_vencimiento,
             fecha_pago=fecha_pago,
             mora=mora,
+            pagado_a_cuenta=base.pagado_a_cuenta,
         )
     except LiquidacionError as exc:
         raise _invalid(str(exc)) from exc
@@ -1594,19 +1658,6 @@ async def rectificativa_en_curso(session: AsyncSession, ddjj_id: uuid.UUID) -> u
     )
 
 
-async def _exigir_original_sin_pagos(session: AsyncSession, ddjj_id: uuid.UUID) -> None:
-    if await session.scalar(
-        select(func.count()).where(
-            Boleta.ddjj_id == ddjj_id, Boleta.estado == EstadoBoleta.PAGADA.value
-        )
-    ):
-        raise _conflict(
-            "La declaración jurada original tiene boletas pagas: la rectificación con pago a "
-            "cuenta todavía no está disponible."
-        )
-    await _exigir_sin_comprobante_en_revision(session, ddjj_id)
-
-
 async def _reemplazar_original(
     session: AsyncSession,
     ctx: RequestContext,
@@ -1614,14 +1665,15 @@ async def _reemplazar_original(
     rectificativa: DeclaracionJurada,
 ) -> None:
     """Al presentar la rectificativa, la original deja de valer: queda RECTIFICADA y sus
-    boletas pendientes se anulan (la nueva boleta sale de la rectificativa)."""
+    boletas pendientes se anulan (la nueva boleta sale de la rectificativa). Las pagadas no
+    cambian: lo pagado se descuenta en la rectificativa."""
     assert rectificativa.rectifica_a_id is not None  # noqa: S101 - lo garantiza quien llama
     original = await session.get(
         DeclaracionJurada, rectificativa.rectifica_a_id, with_for_update=True
     )
     if original is None or original.estado != EstadoDDJJ.PRESENTADA.value:
         raise _conflict("La declaración jurada que esta rectificativa corrige ya no está vigente.")
-    await _exigir_original_sin_pagos(session, original.id)
+    await _exigir_sin_comprobante_en_revision(session, original.id)
     motivo = f"Reemplazada por la rectificativa {rectificativa.numero_rectificativa}."
     for pendiente in await _boletas_pendientes(session, original.id):
         _anular(session, ctx, actor, pendiente, motivo)
@@ -1652,8 +1704,9 @@ async def rectificar(
 
     La original sigue PRESENTADA, con sus boletas, hasta que se presente la rectificativa
     (Caja, 25/11/2026): recién ahí queda RECTIFICADA y se anulan sus boletas pendientes. Hay
-    una sola rectificativa abierta por DDJJ. TODO(negocio): rectificar una DDJJ con alguna
-    boleta paga requiere definir cómo se imputa lo pagado (boleta por la diferencia o crédito).
+    una sola rectificativa abierta por DDJJ. Si la original tiene boletas pagas, la
+    rectificativa cobra la diferencia a cada escribano. TODO(negocio): si da menos, el saldo a
+    favor (reglas por ejercicio, Caja 27/11/2026) todavía no se registra y no deja presentar.
     """
     original = await get_declaracion(session, principal, ddjj_id, lock=True)
     await _exigir_operacion(session, principal, original.registro_id)
@@ -1663,7 +1716,7 @@ async def rectificar(
         raise _conflict(
             "Esta declaración jurada ya tiene una rectificativa en borrador: seguí con esa."
         )
-    await _exigir_original_sin_pagos(session, original.id)
+    await _exigir_sin_comprobante_en_revision(session, original.id)
     nueva = DeclaracionJurada(
         id=uuid.uuid4(),
         registro_id=original.registro_id,
@@ -1806,6 +1859,7 @@ class LiquidacionPlanilla:
     excedente: Decimal
     aporte_medico: Decimal
     dias_mora: int
+    pagado_a_cuenta: Decimal
     interes_mora: Decimal
     total_a_pagar: Decimal
     # Solo en una presentada: estado de la boleta y lo que queda pagar con los ajustes.
@@ -1865,6 +1919,7 @@ async def datos_planilla(
                     excedente=b.liquidacion.excedente,
                     aporte_medico=b.liquidacion.aporte_medico,
                     dias_mora=b.liquidacion.dias_mora,
+                    pagado_a_cuenta=b.liquidacion.pagado_a_cuenta,
                     interes_mora=b.liquidacion.interes_mora,
                     total_a_pagar=b.liquidacion.total_a_pagar,
                 )
@@ -1966,6 +2021,7 @@ async def _liquidacion_emitida(
                 excedente=b.excedente,
                 aporte_medico=b.aporte_medico,
                 dias_mora=b.dias_mora,
+                pagado_a_cuenta=b.pagado_a_cuenta,
                 interes_mora=b.interes_mora,
                 total_a_pagar=b.total_a_pagar,
                 estado=b.estado,

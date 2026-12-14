@@ -45,6 +45,7 @@ from app.modules.padron.models import (
 from app.modules.padron.schemas import (
     DesignacionAporteIn,
     DesignacionBaja,
+    DesignacionEdicion,
     DesignacionIn,
     DesignacionTermino,
 )
@@ -455,19 +456,13 @@ async def elegibles(
 # --------------------------------------------------------------------------- escritura
 
 
-async def designar(
-    session: AsyncSession,
-    ctx: RequestContext,
-    principal: Principal,
-    data: DesignacionIn,
-) -> DesignacionACargo:
-    actor = principal.user
+async def _bloquear_registro(session: AsyncSession, registro_id: uuid.UUID) -> RegistroNotarial:
     # El bloqueo del registro serializa las designaciones: dos a la vez no se superponen.
     registro = (
         (
             await session.execute(
                 select(RegistroNotarial)
-                .where(RegistroNotarial.id == data.registro_id)
+                .where(RegistroNotarial.id == registro_id)
                 .with_for_update(of=RegistroNotarial)
             )
         )
@@ -476,7 +471,19 @@ async def designar(
     )
     if registro is None:
         raise ProblemError(HTTPStatus.NOT_FOUND, "El registro notarial no existe.")
-    await _exigir_gestion(session, principal, registro.id)
+    return registro
+
+
+async def _validar(
+    session: AsyncSession,
+    principal: Principal,
+    registro: RegistroNotarial,
+    data: DesignacionIn | DesignacionEdicion,
+    *,
+    excluir_id: uuid.UUID | None = None,
+) -> tuple[Escribano, bool]:
+    """Controles de una designación nueva o corregida (`excluir_id`: la que se corrige). Devuelve
+    el designado y si la designación tiene que esperar la aprobación de la Caja."""
     escribano = await session.get(Escribano, data.escribano_id)
     if escribano is None:
         raise ProblemError(HTTPStatus.NOT_FOUND, "El escribano no existe.")
@@ -496,7 +503,7 @@ async def designar(
             select(Adscripcion.fecha_desde)
             .join(Escribano, Escribano.id == Adscripcion.escribano_id)
             .where(
-                Escribano.user_id == actor.id,
+                Escribano.user_id == principal.user.id,
                 Adscripcion.registro_id == registro.id,
                 Adscripcion.cargo == Cargo.TITULAR.value,
                 Adscripcion.is_current.is_(True),
@@ -536,6 +543,7 @@ async def designar(
     choque = await session.scalar(
         select(DesignacionACargo)
         .where(
+            DesignacionACargo.id.is_distinct_from(excluir_id),
             DesignacionACargo.registro_id == registro.id,
             DesignacionACargo.estado.in_(ABIERTAS),
             _cubre(data.fecha_desde, data.fecha_hasta),
@@ -554,6 +562,20 @@ async def designar(
     espera = not personal and (
         escribano.fecha_matriculacion is None or await requiere_aprobacion(session)
     )
+    return escribano, espera
+
+
+async def designar(
+    session: AsyncSession,
+    ctx: RequestContext,
+    principal: Principal,
+    data: DesignacionIn,
+) -> DesignacionACargo:
+    actor = principal.user
+    registro = await _bloquear_registro(session, data.registro_id)
+    await _exigir_gestion(session, principal, registro.id)
+    personal = es_personal(principal)
+    escribano, espera = await _validar(session, principal, registro, data)
     ahora = datetime.now(UTC)
     item = DesignacionACargo(
         id=uuid.uuid4(),
@@ -603,6 +625,60 @@ async def _para_resolver(session: AsyncSession, designacion_id: uuid.UUID) -> De
     if item is None:
         raise ProblemError(HTTPStatus.NOT_FOUND, "La designación no existe.")
     return item
+
+
+async def editar(
+    session: AsyncSession,
+    ctx: RequestContext,
+    principal: Principal,
+    designacion_id: uuid.UUID,
+    data: DesignacionEdicion,
+) -> DesignacionACargo:
+    """El titular corrige una designación mal cargada, mientras no haya nada declarado.
+
+    Pasa los mismos controles que una nueva. Si cambian el escribano o las fechas, una aprobación
+    anterior de la Caja no vale para lo corregido: vuelve a esperar si corresponde."""
+    actor = principal.user
+    previa = await get(session, designacion_id)
+    await exigir_lectura(session, principal, previa)
+    # Mismo orden que al designar: primero el registro, así dos cambios no se superponen.
+    registro = await _bloquear_registro(session, previa.registro_id)
+    await _exigir_gestion(session, principal, registro.id)
+    item = await _para_resolver(session, designacion_id)
+    await session.refresh(item, ["estado", "escribano_id", "fecha_desde", "fecha_hasta"])
+    if item.estado not in ABIERTAS:
+        raise _conflict("La designación está rechazada o anulada: cargá una nueva.")
+    if await declarada(session, item):
+        raise _conflict(
+            "Esas fechas ya están declaradas (hay actos o la DDJJ del mes está presentada): "
+            "no se puede modificar."
+        )
+    antes = _snapshot(item)
+    if (item.escribano_id, item.fecha_desde, item.fecha_hasta) != (
+        data.escribano_id,
+        data.fecha_desde,
+        data.fecha_hasta,
+    ):
+        _, espera = await _validar(session, principal, registro, data, excluir_id=item.id)
+        item.escribano_id = data.escribano_id
+        item.fecha_desde = data.fecha_desde
+        item.fecha_hasta = data.fecha_hasta
+        item.estado = (EstadoDesignacion.PENDIENTE if espera else EstadoDesignacion.APROBADA).value
+        item.resuelta_por_user_id = None
+        item.resuelta_en = None
+    item.motivo = data.motivo
+    record_audit(
+        session,
+        ctx,
+        AuditEvent.PADRON_A_CARGO_EDITADO,
+        severity=Severity.WARNING,
+        actor_user_id=actor.id,
+        old_value=antes,
+        new_value=_snapshot(item),
+        details={"designacion_id": str(item.id), "numero_registro": registro.numero_registro},
+    )
+    await session.commit()
+    return await get(session, item.id)
 
 
 async def aprobar(

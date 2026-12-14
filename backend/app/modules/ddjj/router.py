@@ -243,6 +243,7 @@ async def boleta_out(session: SessionDep, principal: Principal, b: Boleta) -> Bo
         aporte_medico=b.aporte_medico,
         cantidad_aportes_medicos=b.cantidad_aportes_medicos,
         total_en_termino=b.total_en_termino,
+        pagado_a_cuenta=b.pagado_a_cuenta,
         interes_mora=b.interes_mora,
         tramos_mora=[
             TramoMoraOut(
@@ -616,6 +617,7 @@ async def liquidacion(
             cantidad_aportes_medicos=b.liquidacion.cantidad_aportes_medicos,
             total_en_termino=b.liquidacion.total_en_termino,
             dias_mora=b.liquidacion.dias_mora,
+            pagado_a_cuenta=b.liquidacion.pagado_a_cuenta,
             interes_mora=b.liquidacion.interes_mora,
             tramos_mora=[
                 TramoMoraOut(
@@ -720,6 +722,7 @@ def planilla_out(datos: service.DatosPlanilla) -> PlanillaOut:
                 excedente=li.excedente,
                 aporte_medico=li.aporte_medico,
                 dias_mora=li.dias_mora,
+                pagado_a_cuenta=li.pagado_a_cuenta,
                 interes_mora=li.interes_mora,
                 total_a_pagar=li.total_a_pagar,
                 estado=EstadoBoleta(li.estado) if li.estado else None,

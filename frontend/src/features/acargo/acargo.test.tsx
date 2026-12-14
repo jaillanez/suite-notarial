@@ -31,6 +31,9 @@ const BASE: apiModule.Designacion = {
   puede_anular: true,
   puede_terminar: true,
   puede_fijar_aporte: false,
+  puede_editar: true,
+  declarada: false,
+  falta_juramento: false,
 }
 
 function pagina(items: apiModule.Designacion[]) {
@@ -88,6 +91,45 @@ describe('pantalla de escribano a cargo', () => {
     expect(screen.queryByRole('button', { name: 'Cambiar aporte' })).not.toBeInTheDocument()
     // Solo la Caja elige el modo de aprobación.
     expect(screen.queryByRole('radio')).not.toBeInTheDocument()
+  })
+
+  it('el titular corrige una designación mal cargada', async () => {
+    vi.mocked(apiModule.fetchAjustes).mockResolvedValue({
+      a_cargo_requiere_aprobacion: false,
+      updated_at: null,
+      puede_editar: false,
+    })
+    vi.mocked(apiModule.fetchDesignaciones).mockResolvedValue(pagina([BASE]))
+    vi.mocked(apiModule.editar).mockResolvedValue(BASE)
+    renderWithProviders(<ACargoPage />)
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Editar' }))
+    const guardar = screen.getByRole('button', { name: 'Guardar' })
+    expect(guardar).toBeDisabled()
+    fireEvent.change(screen.getByLabelText('Hasta'), { target: { value: '2026-11-15' } })
+    fireEvent.click(guardar)
+    await waitFor(() => {
+      expect(apiModule.editar).toHaveBeenCalledWith('d1', {
+        escribano_id: 'e2',
+        fecha_desde: '2026-10-05',
+        fecha_hasta: '2026-11-15',
+        motivo: 'Licencia del titular',
+      })
+    })
+  })
+
+  it('explica por qué espera aprobación y por qué no se puede modificar', async () => {
+    vi.mocked(apiModule.fetchDesignaciones).mockResolvedValue(
+      pagina([
+        { ...BASE, estado: 'PENDIENTE', rige_hoy: false, falta_juramento: true },
+        { ...BASE, id: 'd2', declarada: true, puede_editar: false },
+      ]),
+    )
+    renderWithProviders(<ACargoPage />)
+
+    expect(await screen.findByText(/Falta su fecha de juramento/)).toBeInTheDocument()
+    expect(screen.getByText(/ya hay actos cargados/)).toBeInTheDocument()
+    expect(screen.getAllByRole('button', { name: 'Editar' })).toHaveLength(1)
   })
 
   it('la Caja elige entre avisar y aprobar, y aprueba las pendientes', async () => {

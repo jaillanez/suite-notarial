@@ -30,6 +30,7 @@ from app.modules.padron.schemas import (
     AjustesPadronOut,
     DesignacionAporteIn,
     DesignacionBaja,
+    DesignacionEdicion,
     DesignacionIn,
     DesignacionOut,
     DesignacionTermino,
@@ -95,6 +96,12 @@ async def designacion_out(
             gestiona and aprobada and item.fecha_hasta > item.fecha_desde and not declarada
         ),
         puede_fijar_aporte=a_cargo.es_personal(principal) and abierta,
+        puede_editar=gestiona and abierta and not declarada,
+        declarada=declarada,
+        falta_juramento=(
+            item.estado == EstadoDesignacion.PENDIENTE.value
+            and item.escribano.fecha_matriculacion is None
+        ),
     )
 
 
@@ -184,6 +191,19 @@ async def designar(
     body: DesignacionIn, principal: CanManage, session: SessionDep, ctx: RequestContextDep
 ) -> DesignacionOut:
     item = await a_cargo.designar(session, ctx, principal, body)
+    return await designacion_out(session, principal, item)
+
+
+@router.put("/{designacion_id}", response_model=DesignacionOut)
+async def editar(
+    designacion_id: uuid.UUID,
+    body: DesignacionEdicion,
+    principal: CanManage,
+    session: SessionDep,
+    ctx: RequestContextDep,
+) -> DesignacionOut:
+    """Corrige el escribano, las fechas o el motivo mientras no haya nada declarado."""
+    item = await a_cargo.editar(session, ctx, principal, designacion_id, body)
     return await designacion_out(session, principal, item)
 
 

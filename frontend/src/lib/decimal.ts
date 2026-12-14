@@ -49,6 +49,34 @@ export function normalizeDecimalInput(value: string): string {
   return trimmed
 }
 
+/** Punto tipeado como decimal, todavía sin completar: "1500." o "1.500.5". */
+const PUNTO_DECIMAL_RE = /\.\d{0,2}$/
+
+/**
+ * Puntos de miles mientras se escribe un importe: "1000000" → "1.000.000", "1234567,5" →
+ * "1.234.567,5". `anterior` es lo que mostraba el campo y `borrando`, si se quitó texto: así
+ * "15.00" es 1.500 a medio borrar de "15.000", pero 15 con centavos si se tipeó de corrido.
+ * Lo que no parece un importe queda como está, para que el campo no esconda un error.
+ */
+export function agruparMiles(texto: string, anterior = '', borrando = false): string {
+  const limpio = texto.replace(/[\s$]/g, '')
+  if (!/^[\d.]*(,\d*)?$/.test(limpio)) return limpio
+  const sinCeros = (v: string): string => group(v.replace(/\./g, '').replace(/^0+(?=\d)/, ''))
+  const coma = limpio.indexOf(',')
+  if (coma >= 0) return sinCeros(limpio.slice(0, coma)) + limpio.slice(coma)
+  const punto = limpio.lastIndexOf('.')
+  const esDecimal =
+    punto > 0 && PUNTO_DECIMAL_RE.test(limpio) && (!borrando || PUNTO_DECIMAL_RE.test(anterior))
+  if (esDecimal) return sinCeros(limpio.slice(0, punto)) + limpio.slice(punto)
+  return sinCeros(limpio)
+}
+
+/** Al salir del campo, el punto tipeado como decimal pasa a coma: "1.500.50" → "1.500,50". */
+export function completarImporte(texto: string): string {
+  if (texto.includes(',') || !/^\d[\d.]*$/.test(texto)) return texto
+  return texto.replace(/\.(\d{0,2})$/, (_, centavos: string) => (centavos ? `,${centavos}` : ''))
+}
+
 /** Tasa o porcentaje tipeado ("1,5" o "12.125") → texto decimal, sin regla de miles. */
 export function normalizeTasaInput(value: string): string {
   const trimmed = value.trim().replace(/\s/g, '')

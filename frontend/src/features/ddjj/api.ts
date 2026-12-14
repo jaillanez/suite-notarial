@@ -140,6 +140,8 @@ export interface Boleta {
   aporte_medico: string
   cantidad_aportes_medicos: number
   total_en_termino: string
+  /** Rectificativa: lo ya pagado por las DDJJ que reemplaza (se descuenta). */
+  pagado_a_cuenta: string
   interes_mora: string
   /** Interés por tasa vigente en cada tramo de días de atraso (vacío en término). */
   tramos_mora: TramoMora[]
@@ -240,6 +242,8 @@ export interface LiquidacionBoleta {
   cantidad_aportes_medicos: number
   total_en_termino: string
   dias_mora: number
+  /** Rectificativa: lo ya pagado por las DDJJ que reemplaza (se descuenta). */
+  pagado_a_cuenta: string
   interes_mora: string
   /** Interés por tasa vigente en cada tramo de días de atraso (vacío en término). */
   tramos_mora: TramoMora[]
